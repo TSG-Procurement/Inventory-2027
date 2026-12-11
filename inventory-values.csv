@@ -1,1 +1,2 @@
-date,inventory_value
+date,inventory_value,total_value,healthy_value,unhealthy_value,value_366_plus,skus_in_stock
+2026-12-11,1511247.43,1511247.43,556895.63,954351.80,342371.48,4559

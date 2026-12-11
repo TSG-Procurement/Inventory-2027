@@ -1,1 +1,20 @@
-{"asOf":"2026-12-07","updatedAt":"2026-12-07T16:56:18Z","source":"carried over from the 12/7/26 Inventory Health report (manual exports)"}
+{
+ "asOf": "2026-12-11",
+ "updatedAt": "2026-12-11T22:22:09+00:00",
+ "source": "SkuVault API",
+ "qtyField": "QuantityAvailable",
+ "goalWarehouse": null,
+ "excludedSkuPattern": "^SSTPURE$|current|stock|retro",
+ "goalExcludedSuppliers": [],
+ "totalValue": 1511247.43,
+ "goalValue": 1511247.43,
+ "productRows": 49161,
+ "receivingRows": 255041,
+ "receiptsUsed": 255041,
+ "badDates": 0,
+ "duplicateSkus": 0,
+ "demoRows": 0,
+ "excludedSkuRows": 858,
+ "skusInStock": 4559,
+ "receivingCorrections": 2175
+}
