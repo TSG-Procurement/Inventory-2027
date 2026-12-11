@@ -1,0 +1,50 @@
+name: Weekly SkuVault pull
+
+on:
+  schedule:
+    - cron: "0 13 * * 1"     # Mondays 13:00 UTC = 6:00 AM Arizona
+  workflow_dispatch:          # adds a "Run workflow" button on the Actions tab
+
+permissions:
+  contents: write             # commit the refreshed data files
+  pages: write                # ask GitHub Pages to republish
+
+concurrency:
+  group: skuvault-pull
+  cancel-in-progress: false
+
+jobs:
+  pull:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Pull SkuVault data and rebuild the dashboard files
+        env:
+          SKUVAULT_TENANT_TOKEN: ${{ secrets.SKUVAULT_TENANT_TOKEN }}
+          SKUVAULT_USER_TOKEN: ${{ secrets.SKUVAULT_USER_TOKEN }}
+          SKUVAULT_EMAIL: ${{ secrets.SKUVAULT_EMAIL }}
+          SKUVAULT_PASSWORD: ${{ secrets.SKUVAULT_PASSWORD }}
+        run: python scripts/pull_skuvault.py
+
+      - name: Commit the new data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add inventory-values.csv data/
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+          else
+            git commit -m "SkuVault data $(TZ=America/Phoenix date +%F)"
+            git push
+          fi
+
+      - name: Republish GitHub Pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${{ github.repository }}/pages/builds" || echo "Pages will pick up the change on its own."
