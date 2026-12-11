@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TSG + FJ — 2027 Inventory Planner &amp; Health</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600&family=DM+Mono:wght@400;500&display=swap');
+  :root {
+    --bg:#0f1117; --surface:#181c27; --surface2:#1e2333;
+    --border:rgba(255,255,255,0.07); --border2:rgba(255,255,255,0.13);
+    --text:#e8eaf0; --text2:#8b90a0; --text3:#5a5f70;
+    --green:#3ec97a; --green-dim:rgba(62,201,122,0.12);
+    --amber:#f5a623; --amber-dim:rgba(245,166,35,0.12);
+    --red:#e05656; --red-dim:rgba(224,86,86,0.12);
+    --blue:#5b9cf6; --blue-dim:rgba(91,156,246,0.12);
+    --violet:#b48cf2;
+    --font:'DM Sans',system-ui,sans-serif; --mono:'DM Mono',monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  html{color-scheme:dark;}
+  body{font-family:var(--font);background:var(--bg);color:var(--text);font-size:14px;min-height:100vh;line-height:1.5;}
+
+  header{background:var(--surface);border-bottom:1px solid var(--border);padding:0 2rem;display:flex;align-items:center;justify-content:space-between;height:60px;position:sticky;top:0;z-index:10;}
+  .logo{display:flex;align-items:center;gap:12px;}
+  .logo-mark{width:32px;height:32px;background:var(--green);border-radius:6px;display:flex;align-items:center;justify-content:center;}
+  .logo-mark svg{width:18px;height:18px;fill:#0f1117;}
+  .logo-text{font-size:15px;font-weight:600;letter-spacing:-0.01em;}
+  .logo-sub{font-size:12px;color:var(--text3);margin-top:1px;}
+  .header-right{display:flex;align-items:center;gap:10px;}
+  .header-date{font-family:var(--mono);font-size:12px;color:var(--text2);}
+  .header-badge{font-size:11px;background:var(--green-dim);color:var(--green);border:1px solid rgba(62,201,122,0.2);border-radius:20px;padding:3px 10px;font-weight:500;}
+
+  .page{max-width:1280px;margin:0 auto;padding:2rem;}
+
+  .strat-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:1.5rem;}
+  .strat-card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:1rem 1.1rem;}
+  .strat-num{font-size:26px;font-weight:600;color:rgba(62,201,122,0.22);font-family:var(--mono);line-height:1;margin-bottom:7px;}
+  .strat-title{font-size:13px;font-weight:600;color:var(--text);margin-bottom:4px;}
+  .strat-body{font-size:12px;color:var(--text2);line-height:1.6;}
+
+  .config-grid{display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-bottom:1.5rem;}
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:1.25rem 1.5rem;}
+  .card-title{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;color:var(--text3);margin-bottom:1rem;}
+
+  .field-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+  .field label{font-size:12px;color:var(--text2);display:block;margin-bottom:5px;}
+  .field input[type=number],.field input[type=date]{width:100%;background:var(--surface2);color:var(--text);border:1px solid var(--border2);border-radius:8px;padding:8px 11px;font-family:var(--font);font-size:13px;outline:none;transition:border-color 0.15s;color-scheme:dark;}
+  .field input:focus{border-color:var(--green);}
+  .field-hint{font-size:11px;color:var(--text3);margin-top:4px;}
+
+  .range-field label{font-size:12px;color:var(--text2);display:block;margin-bottom:6px;}
+  .range-row{display:flex;align-items:center;gap:10px;}
+  input[type=range]{flex:1;-webkit-appearance:none;height:4px;background:var(--surface2);border-radius:4px;outline:none;cursor:pointer;}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;background:var(--green);border-radius:50%;cursor:pointer;border:2px solid var(--bg);}
+  input[type=range]::-moz-range-thumb{width:14px;height:14px;background:var(--green);border-radius:50%;cursor:pointer;border:2px solid var(--bg);}
+  .range-val{font-family:var(--mono);font-size:12px;font-weight:500;color:var(--text);min-width:58px;text-align:right;}
+  .range-note{font-size:11px;color:var(--amber);margin-top:5px;}
+  .range-sub{font-size:11px;color:var(--text3);margin-top:4px;}
+
+  .alert{padding:1rem 1.25rem;border-radius:10px;margin-bottom:1.5rem;font-size:13px;line-height:1.6;border:1px solid transparent;}
+  .alert.danger{background:var(--red-dim);border-color:rgba(224,86,86,0.25);color:#f5a0a0;}
+  .alert.success{background:var(--green-dim);border-color:rgba(62,201,122,0.2);color:#8fe8b4;}
+  .alert.warn{background:var(--amber-dim);border-color:rgba(245,166,35,0.2);color:#f5c96a;}
+  .alert strong{font-weight:600;}
+
+  .metrics-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:1.5rem;}
+  .metric{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:1rem 1.1rem;}
+  .metric-label{font-size:11px;color:var(--text3);margin-bottom:5px;text-transform:uppercase;letter-spacing:0.06em;}
+  .metric-value{font-size:22px;font-weight:500;letter-spacing:-0.02em;}
+  .metric-value.green{color:var(--green);} .metric-value.red{color:var(--red);}
+  .metric-value.amber{color:var(--amber);} .metric-value.blue{color:var(--blue);}
+  .metric-sub{font-size:11px;color:var(--text3);margin-top:3px;}
+
+  table{width:100%;border-collapse:collapse;}
+  thead th{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:var(--text3);padding:6px 8px;border-bottom:1px solid var(--border);text-align:right;white-space:nowrap;}
+  thead th:first-child{text-align:left;}
+  tbody td{padding:5px 8px;font-size:12px;color:var(--text2);border-bottom:1px solid var(--border);font-family:var(--mono);text-align:right;}
+  tbody td:first-child{text-align:left;font-family:var(--font);}
+  tbody tr:last-child td{border-bottom:none;}
+  tbody tr.active td{background:rgba(62,201,122,0.06);color:var(--text);}
+
+  .chart-wrap{position:relative;width:100%;height:300px;}
+  .legend{display:flex;gap:18px;margin-top:10px;flex-wrap:wrap;}
+  .legend-item{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text2);}
+  .lg-line{width:18px;height:0;border-top:2px solid;}
+  .lg-dash{width:18px;height:0;border-top:2px dashed;}
+  .lg-box{width:14px;height:10px;border-radius:2px;}
+  .lg-dot{width:9px;height:9px;border-radius:50%;}
+
+  .sec-hdr{display:flex;align-items:baseline;gap:10px;margin-bottom:12px;}
+  .sec-lbl{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;color:var(--text3);white-space:nowrap;}
+  .sec-line{flex:1;height:1px;background:var(--border);}
+  .note{font-size:12px;color:var(--text3);margin-top:8px;line-height:1.5;}
+
+  /* Goal band bar */
+  .gb-wrap{position:relative;height:46px;margin-top:6px;}
+  .gb-track{position:absolute;top:16px;left:0;right:0;height:14px;background:var(--surface2);border-radius:7px;}
+  .gb-band{position:absolute;top:16px;height:14px;background:rgba(62,201,122,0.22);border-left:2px solid rgba(62,201,122,0.7);border-right:2px solid rgba(62,201,122,0.7);}
+  .gb-goal{position:absolute;top:10px;width:2px;height:26px;background:var(--green);}
+  .gb-actual{position:absolute;top:13px;width:20px;height:20px;margin-left:-10px;border-radius:50%;border:3px solid var(--bg);}
+  .gb-tag{position:absolute;top:-6px;transform:translateX(-50%);font-size:11px;font-family:var(--mono);white-space:nowrap;}
+  .gb-labels{position:relative;height:18px;font-size:11px;font-family:var(--mono);}
+  .gb-labels span{position:absolute;transform:translateX(-50%);white-space:nowrap;}
+
+  .formula-box{background:var(--surface2);border:1px solid var(--border2);border-radius:8px;padding:12px 14px;font-family:var(--mono);font-size:12px;color:var(--text2);line-height:2;}
+  .formula-box .hl{color:var(--green);font-weight:500;}
+  .formula-box .hl-amber{color:var(--amber);}
+  .formula-box .hl-blue{color:var(--blue);}
+
+  .two-col{display:grid;grid-template-columns:1.15fr 0.85fr;gap:1.5rem;}
+  /* Tabs */
+  .tabs{background:var(--surface);border-bottom:1px solid var(--border);padding:0 2rem;display:flex;gap:4px;position:sticky;top:60px;z-index:9;}
+  .tab{all:unset;cursor:pointer;padding:12px 16px;font-size:13px;font-weight:500;color:var(--text2);border-bottom:2px solid transparent;}
+  .tab:hover{color:var(--text);}
+  .tab[aria-selected=true]{color:var(--text);border-bottom-color:var(--green);}
+  .tab:focus-visible{outline:2px solid var(--green);outline-offset:-2px;}
+  .pane[hidden]{display:none;}
+  .data-status{font-size:12px;color:var(--text3);margin-bottom:1rem;}
+  .data-status b{color:var(--text2);font-weight:500;}
+
+  /* Inventory health */
+  :root{--b0:#35A862;--b1:#6DB683;--b2:#D9AA1E;--b3:#DD5845;--b4:#B8362C;}
+  .ih-takeaway{font-size:15px;color:var(--text);line-height:1.6;margin-bottom:1.25rem;max-width:90ch;}
+  .ih-takeaway b{color:var(--amber);font-weight:600;}
+  .ih-stack-row{display:flex;align-items:center;gap:12px;margin-bottom:10px;}
+  .ih-stack-row .sl{width:70px;flex:none;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--text3);}
+  .ih-stack{flex:1;display:flex;height:34px;border-radius:6px;overflow:hidden;min-width:0;background:var(--surface2);}
+  .ih-seg{height:100%;display:flex;align-items:center;justify-content:center;color:#fff;font-size:11px;font-weight:600;overflow:hidden;white-space:nowrap;}
+  .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px;}
+  .tablebox{overflow:auto;}
+  .tablebox.mid{max-height:420px;} .tablebox.tall{max-height:560px;}
+  .tablebox thead th{position:sticky;top:0;background:var(--surface);z-index:1;}
+  .ih-table td.l, .ih-table th.l{text-align:left;}
+  .ih-table td.sku{font-family:var(--mono);color:var(--text);}
+  .ih-table td.txt{font-family:var(--font);text-align:left;}
+  .mini{display:flex;height:10px;border-radius:2px;overflow:hidden;min-width:110px;background:var(--surface2);}
+  .mini div{height:100%;}
+  .pill{display:inline-block;padding:1px 8px;border-radius:10px;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:#fff;}
+  .ih-table th button{all:unset;cursor:pointer;}
+  .ih-table th button:hover{color:var(--text);}
+  .ih-table th[aria-sort=ascending] button::after{content:" ▲";font-size:9px;color:var(--green);}
+  .ih-table th[aria-sort=descending] button::after{content:" ▼";font-size:9px;color:var(--green);}
+  .h0{background:color-mix(in srgb,var(--b0) 22%,transparent)!important;color:var(--text)!important;} .h1{background:color-mix(in srgb,var(--b1) 22%,transparent)!important;color:var(--text)!important;}
+  .h2{background:color-mix(in srgb,var(--b2) 24%,transparent)!important;color:var(--text)!important;} .h3{background:color-mix(in srgb,var(--b3) 24%,transparent)!important;color:var(--text)!important;} .h4{background:color-mix(in srgb,var(--b4) 30%,transparent)!important;color:var(--text)!important;}
+  .ih-search{width:100%;max-width:340px;background:var(--surface2);color:var(--text);border:1px solid var(--border2);border-radius:8px;padding:8px 11px;font-family:var(--font);font-size:13px;outline:none;margin-bottom:10px;}
+  .ih-search:focus{border-color:var(--green);}
+  .ih-tip{position:fixed;pointer-events:none;background:var(--surface2);border:1px solid var(--border2);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.4);padding:6px 10px;font-size:12px;z-index:20;white-space:nowrap;color:var(--text);}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-bottom:1.5rem;}
+  .ih-kpis{grid-template-columns:repeat(5,1fr);}
+
+  footer{margin-top:2.5rem;padding-top:1.5rem;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--text3);gap:1rem;flex-wrap:wrap;}
+  @media (max-width:900px){.strat-grid,.metrics-grid{grid-template-columns:1fr 1fr;}.config-grid,.two-col,.grid2{grid-template-columns:1fr;}}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-mark">
+      <svg viewBox="0 0 18 18" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="9" cy="5" r="3.5"/>
+        <path d="M5 13.5 Q9 10 13 13.5" stroke="#0f1117" stroke-width="1.5" fill="none" stroke-linecap="round"/>
+        <line x1="9" y1="8.5" x2="9" y2="16" stroke="#0f1117" stroke-width="1.5" stroke-linecap="round"/>
+      </svg>
+    </div>
+    <div>
+      <div class="logo-text">True Spec Golf + Fairway Jockey</div>
+      <div class="logo-sub">2027 Inventory Planner &amp; Health</div>
+    </div>
+  </div>
+  <div class="header-right">
+    <span class="header-date" id="headerDate"></span>
+    <div class="header-badge">Operations Tool</div>
+  </div>
+</header>
+
+<nav class="tabs" role="tablist" aria-label="Dashboard sections">
+  <button class="tab" role="tab" id="tab-goals" aria-controls="pane-goals" aria-selected="true">Goals &amp; Buying</button>
+  <button class="tab" role="tab" id="tab-health" aria-controls="pane-health" aria-selected="false">Inventory Health</button>
+</nav>
+
+<div class="page">
+<p class="data-status" id="dataStatus">Loading the latest SkuVault data…</p>
+<section class="pane" id="pane-goals" role="tabpanel" aria-labelledby="tab-goals">
+
+  <div class="strat-grid">
+    <div class="strat-card">
+      <div class="strat-num">01</div>
+      <div class="strat-title">Goal is the anchor</div>
+      <div class="strat-body">Monthly inventory goal is your target. Stay within <span id="tolBox">±10%</span> of the goal in either direction. DOH is a reference — not a forced floor or ceiling on portfolio-wide spend.</div>
+    </div>
+    <div class="strat-card">
+      <div class="strat-num">02</div>
+      <div class="strat-title">Base spend = what you burned</div>
+      <div class="strat-body">Every week your inventory drops by daily COGS × 7. Base replenishment matches that burn. You're not gaining or losing — just staying flat.</div>
+    </div>
+    <div class="strat-card">
+      <div class="strat-num">03</div>
+      <div class="strat-title">Adjust for goal gap</div>
+      <div class="strat-body">Under goal: add recovery on top of base, up to the cash cap. Over goal: reduce spend below base or pause — let sales draw it down naturally.</div>
+    </div>
+    <div class="strat-card">
+      <div class="strat-num">04</div>
+      <div class="strat-title">Cash cap is the ceiling</div>
+      <div class="strat-body">No week ever exceeds the cash cap regardless of goal gap. If recovery takes multiple weeks at the cap rate, that's fine — spread it out.</div>
+    </div>
+  </div>
+
+  <!-- Inputs -->
+  <div class="config-grid">
+    <div class="card">
+      <div class="card-title">Current Position</div>
+      <div class="field-grid">
+        <div class="field">
+          <label>Today's date</label>
+          <input type="date" id="curDate">
+          <div class="field-hint">Set to today's date automatically each time the page opens.</div>
+        </div>
+        <div class="field">
+          <label>Current inventory value (at cost $)</label>
+          <input type="number" id="curInv" step="10000">
+          <div class="field-hint" id="curInvHint"></div>
+        </div>
+        <div class="field">
+          <label>Avg weekly revenue ($)</label>
+          <input type="number" id="weekRev" step="5000">
+          <div class="field-hint" id="weekRevHint"></div>
+        </div>
+        <div class="field">
+          <label>COGS % of revenue</label>
+          <input type="number" id="cogsPct" value="48.5" step="0.5" min="1" max="100">
+        </div>
+        <div class="field" style="grid-column:1/-1;">
+          <label>Forced POs this week — customer orders you must place regardless of position ($)</label>
+          <input type="number" id="forcedPO" value="0" step="1000" style="max-width:260px;">
+          <div class="field-hint">This amount is subtracted from your discretionary budget. Inventory will increase by this amount on arrival.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Parameters</div>
+      <div style="display:flex;flex-direction:column;gap:18px;">
+        <div class="range-field">
+          <label>Goal tolerance — band above and below the monthly goal before adjusting spend</label>
+          <div class="range-row">
+            <input type="range" id="tolerance" min="0" max="15" value="10" step="1">
+            <span class="range-val" id="toleranceVal">±10%</span>
+          </div>
+          <div class="range-sub" id="toleranceSub"></div>
+        </div>
+        <div class="range-field">
+          <label>Cash flow cap — max weekly inventory spend (% of weekly revenue)</label>
+          <div class="range-row">
+            <input type="range" id="cashCap" min="0" max="9" value="5" step="1">
+            <span class="range-val" id="cashCapVal">63.5%</span>
+          </div>
+          <div class="range-sub" id="cashCapSub"></div>
+        </div>
+        <div class="range-field">
+          <label>Safety buffer — added on top of the monthly inventory goal</label>
+          <div class="range-row">
+            <input type="range" id="buffer" min="0" max="10" value="4" step="1">
+            <span class="range-val" id="bufferVal">15%</span>
+          </div>
+          <div class="range-note">Recommendation is 15% from January to July, 0% August to December.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Alert -->
+  <div id="alertBox" class="alert"></div>
+
+  <!-- Goal band bar -->
+  <div class="card" style="margin-bottom:1.5rem;">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;flex-wrap:wrap;gap:8px;">
+      <div class="card-title" style="margin-bottom:0;">Inventory vs monthly goal — <span id="gbMonth"></span></div>
+      <div id="goalSummary" style="font-size:13px;color:var(--text2);font-family:var(--mono);"></div>
+    </div>
+    <div class="gb-wrap" id="gbWrap">
+      <div class="gb-track"></div>
+      <div class="gb-band" id="gbBand"></div>
+      <div class="gb-goal" id="gbGoal"></div>
+      <div class="gb-actual" id="gbActual"></div>
+      <div class="gb-tag" id="gbActualTag"></div>
+    </div>
+    <div class="gb-labels" id="gbLabels"></div>
+    <div class="legend">
+      <div class="legend-item"><div class="lg-box" style="background:rgba(62,201,122,0.22);border-left:2px solid rgba(62,201,122,0.7);border-right:2px solid rgba(62,201,122,0.7);"></div><span id="lgBand">Tolerance band (±10%)</span></div>
+      <div class="legend-item"><div class="lg-box" style="background:var(--green);width:3px;"></div>Monthly goal (incl. safety buffer)</div>
+      <div class="legend-item"><div class="lg-dot" style="background:var(--green);"></div>Actual — inside band</div>
+      <div class="legend-item"><div class="lg-dot" style="background:var(--red);"></div>Actual — under band</div>
+      <div class="legend-item"><div class="lg-dot" style="background:var(--amber);"></div>Actual — over band</div>
+    </div>
+  </div>
+
+  <!-- Metrics -->
+  <div class="metrics-grid" id="metricsRow"></div>
+
+  <!-- Weekly buy formula (live) -->
+  <div class="card" style="margin-bottom:1.5rem;">
+    <div class="card-title">Weekly spend formula — live calculation</div>
+    <div class="formula-box" id="formulaBox"></div>
+  </div>
+
+  <!-- Inventory vs goals — full year (historical) -->
+  <div class="card" style="margin-bottom:1.5rem;">
+    <div class="sec-hdr"><span class="sec-lbl">Inventory vs goals — 2027 full year</span><div class="sec-line"></div></div>
+    <div class="chart-wrap"><canvas id="goalChart" role="img" aria-label="2027 monthly inventory goal with tolerance band and actual monthly average inventory"></canvas></div>
+    <div class="legend">
+      <div class="legend-item"><div class="lg-line" style="border-color:var(--green);"></div>Monthly goal (incl. safety buffer)</div>
+      <div class="legend-item"><div class="lg-box" style="background:rgba(62,201,122,0.16);"></div><span id="lgBand2">Tolerance band (±10%)</span></div>
+      <div class="legend-item"><div class="lg-box" style="background:rgba(91,156,246,0.75);"></div>Actual (avg of weekly values) — inside band</div>
+      <div class="legend-item"><div class="lg-box" style="background:rgba(224,86,86,0.8);"></div>Actual — under band</div>
+      <div class="legend-item"><div class="lg-box" style="background:rgba(245,166,35,0.8);"></div>Actual — over band</div>
+      <div class="legend-item"><div class="lg-dash" style="border-color:var(--text3);"></div>Base goal (no buffer)</div>
+    </div>
+    <p class="note" id="histNote"></p>
+  </div>
+
+  <!-- COGS burn by brand -->
+  <div class="card" style="margin-bottom:1.5rem;">
+    <div class="sec-hdr"><span class="sec-lbl">Monthly COGS burn rate &amp; days of supply — by brand</span><div class="sec-line"></div></div>
+    <div class="two-col">
+      <div>
+        <div style="position:relative;width:100%;height:240px;"><canvas id="cogsChart" role="img" aria-label="Daily COGS by month for True Spec and Fairway Jockey"></canvas></div>
+        <div class="legend">
+          <div class="legend-item"><div class="lg-line" style="border-color:var(--blue);"></div>True Spec Golf</div>
+          <div class="legend-item"><div class="lg-line" style="border-color:var(--violet);"></div>Fairway Jockey</div>
+        </div>
+        <p class="note" id="cogsNote"></p>
+      </div>
+      <div>
+        <div id="dohTable"></div>
+        <p class="note">Totals are True Spec + Fairway Jockey. Goals are net of the 3PL/D2C deduction (sales shipped direct from suppliers or distributors). Days of supply at goal = goal ÷ average daily COGS of the next 1.5 months (8 turns). Reference only.</p>
+      </div>
+    </div>
+  </div>
+
+</section>
+
+<section class="pane" id="pane-health" role="tabpanel" aria-labelledby="tab-health" hidden>
+  <p class="ih-takeaway" id="ihTakeaway"></p>
+
+  <div class="metrics-grid ih-kpis">
+    <div class="metric"><div class="metric-label">Inventory value</div><div class="metric-value" id="ihValue">—</div><div class="metric-sub" id="ihValueS"></div></div>
+    <div class="metric"><div class="metric-label">Healthy (0–90 days)</div><div class="metric-value green" id="ihHealthy">—</div><div class="metric-sub" id="ihHealthyS"></div></div>
+    <div class="metric"><div class="metric-label">Unhealthy (91+ days)</div><div class="metric-value red" id="ihUnhealthy">—</div><div class="metric-sub" id="ihUnhealthyS"></div></div>
+    <div class="metric"><div class="metric-label">Over 1 year old</div><div class="metric-value red" id="ih366">—</div><div class="metric-sub" id="ih366S"></div></div>
+    <div class="metric"><div class="metric-label">SKUs with 366+ day units</div><div class="metric-value" id="ihSkus366">—</div><div class="metric-sub" id="ihSkus366S"></div></div>
+  </div>
+
+  <div class="card" style="margin-bottom:1.5rem;">
+    <div class="sec-hdr"><span class="sec-lbl">Aging buckets</span><div class="sec-line"></div></div>
+    <p class="note" style="margin:0 0 12px;">Age is days since each unit was received, matching on-hand units to receipts first-in, first-out. Demo stock excluded.</p>
+    <div id="ihStacks"></div>
+    <div class="legend" id="ihLegend"></div>
+    <div class="tablebox" style="margin-top:12px;">
+      <table class="ih-table" id="ihBucketTable">
+        <thead><tr><th class="l">Age bucket</th><th class="l">Status</th><th>Units</th><th>% of units</th><th>Value</th><th>% of value</th></tr></thead>
+        <tbody></tbody><tfoot></tfoot>
+      </table>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:1.5rem;" id="ihTrendCard" hidden>
+    <div class="sec-hdr"><span class="sec-lbl">Health trend — weekly</span><div class="sec-line"></div></div>
+    <div style="position:relative;width:100%;height:220px;"><canvas id="ihTrendChart" role="img" aria-label="Weekly inventory value split into healthy and unhealthy"></canvas></div>
+    <div class="legend">
+      <div class="legend-item"><div class="lg-box" style="background:var(--b0);"></div>Healthy (0–90 days)</div>
+      <div class="legend-item"><div class="lg-box" style="background:var(--b3);"></div>Unhealthy (91+ days)</div>
+      <div class="legend-item"><div class="lg-line" style="border-color:var(--amber);"></div>Unhealthy % (right axis)</div>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <div class="sec-hdr"><span class="sec-lbl">By classification</span><div class="sec-line"></div></div>
+      <p class="note" style="margin:0 0 10px;">Sorted by dollars aged 91+ days. Bar = value across the five buckets.</p>
+      <div class="tablebox mid"><table class="ih-table" id="ihClassTable"><thead><tr><th class="l">Classification</th><th>Value</th><th>91+ value</th><th>91+ %</th><th class="l">Value mix</th></tr></thead><tbody></tbody></table></div>
+    </div>
+    <div class="card">
+      <div class="sec-hdr"><span class="sec-lbl">By supplier</span><div class="sec-line"></div></div>
+      <p class="note" style="margin:0 0 10px;">Sorted by dollars aged 91+ days. Bar = value across the five buckets.</p>
+      <div class="tablebox mid"><table class="ih-table" id="ihSupplierTable"><thead><tr><th class="l">Supplier</th><th>Value</th><th>91+ value</th><th>91+ %</th><th class="l">Value mix</th></tr></thead><tbody></tbody></table></div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:1.5rem;">
+    <div class="sec-hdr"><span class="sec-lbl">Largest aged positions</span><div class="sec-line"></div></div>
+    <p class="note" style="margin:0 0 10px;">The 25 SKUs with the most dollars sitting 91+ days: first candidates for promotion, return to vendor, or write-down review.</p>
+    <div class="tablebox"><table class="ih-table" id="ihTopTable"><thead><tr><th class="l">SKU</th><th class="l">Supplier</th><th class="l">Classification</th><th>Qty</th><th>Unit cost</th><th>91+ value</th><th>Oldest unit (days)</th><th>Last receipt (days ago)</th></tr></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="card" style="margin-bottom:1.5rem;">
+    <div class="sec-hdr"><span class="sec-lbl">SKU detail</span><div class="sec-line"></div></div>
+    <p class="note" style="margin:0 0 10px;">Every SKU in stock with its units in each bucket. Search by SKU, supplier or classification; click a header to sort. <span id="ihShown"></span></p>
+    <input type="search" class="ih-search" id="ihSearch" placeholder="Search SKU, supplier, classification" aria-label="Search SKUs">
+    <div class="tablebox tall">
+      <table class="ih-table" id="ihSkuTable"><thead><tr>
+        <th class="l"><button data-k="sku">SKU</button></th><th class="l"><button data-k="supplier">Supplier</button></th><th class="l"><button data-k="classification">Class</button></th>
+        <th><button data-k="qty_available">Qty</button></th><th><button data-k="total_value">Value</button></th>
+        <th><button data-k="units_0_30">0–30</button></th><th><button data-k="units_31_90">31–90</button></th>
+        <th><button data-k="units_91_180">91–180</button></th><th><button data-k="units_181_365">181–365</button></th>
+        <th><button data-k="units_366_plus">366+</button></th><th><button data-k="avg_unit_age_days">Avg age</button></th>
+      </tr></thead><tbody></tbody></table>
+    </div>
+  </div>
+  <div class="ih-tip" id="ihTip" hidden></div>
+</section>
+
+  <footer>
+    <div>True Spec Golf + Fairway Jockey · 2027 Inventory Planner &amp; Health · Internal operations tool</div>
+    <div id="footerStats"></div>
+  </footer>
+
+</div>
+
+<script>
+// ── 2027 plan data (TSG FJ Inventory Goals 2027 v2.xlsx, Monthly Goals rows 29:43) ──
+// Sales forecast at retail. Index 0-11 = Jan–Dec 2027; 12-14 = Jan–Mar 2028 (look-ahead only).
+const TSG = [2038884,2455972,2895383,3021499,2863353,2526202,2250229,2448131,1924745,1800304,2053898,1905643, 2038884,2455972,2895383];
+const FJ  = [1729471,1982237,2531401,2627558,2463381,1921085,1906200,1822520,1167807,1167807,1485016,1485016, 1729471,1982237,2531401];
+// 3PL / D2C deduction (Monthly Goals col I): forward cover for sales that ship direct from suppliers/distributors
+// and never come under our roof. Already at cost; subtracted from the cycle stock goal. Jan–Dec 2027.
+const D2C = [169917,164541,151324,129019,128158,141286,145176,133088,124594,101427,159165,52303];
+const TURNS = 8, MONTHS_COVER = 12/TURNS;            // 1.5 months of forward COGS
+const MNAMES = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const MFULL  = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+const MDAYS  = [31,28,31,30,31,30,31,31,30,31,30,31, 31,29,31];   // 2028 is a leap year
+const PLAN_YEAR = 2027;
+const CAP_STOPS = [20,30,40,50,60,63.5,70,80,90,100];
+const BUF_STOPS = [-20,-10,0,10,15,20,30,40,50,60,70];
+const DATA_FILE = 'inventory-values.csv';          // weekly history, written by the SkuVault job
+const AGING_FILE = 'data/aging.csv', AGING_META = 'data/aging-meta.json';
+
+const sales = i => TSG[i]+FJ[i];
+let ihTrend = null;
+let weekly = [];   // [{date, value, total, healthy, unhealthy, v366}] from inventory-values.csv
+
+function $(id){ return document.getElementById(id); }
+function fd(n){
+  const a=Math.abs(n),s=n<0?'-':'';
+  if(a>=1e6) return s+'$'+(a/1e6).toFixed(2)+'M';
+  if(a>=1000) return s+'$'+Math.round(a/1000).toLocaleString()+'K';
+  return s+'$'+Math.round(a).toLocaleString();
+}
+function pct(v){ return (v>0?'+':'')+v+'%'; }
+function isoLocal(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+
+// Cycle stock = COGS of the next 1.5 months (look ahead). Base goal = cycle stock − 3PL/D2C deduction
+// (matches the workbook's Monthly Goals column J, INVENTORY GOAL).
+function cycleStock(m, cogs){ return cogs*(sales(m+1) + (MONTHS_COVER-1)*sales(m+2)); }
+function baseGoal(m, cogs){ return cycleStock(m,cogs) - D2C[m]; }
+function goalFor(m, cogs, buf){ return baseGoal(m,cogs)*(1+buf); }
+function dailyCogs(m, cogs){ return sales(m)*cogs/MDAYS[m]; }
+function fwdDailyCogs(m, cogs){ return cogs*(sales(m+1)+(MONTHS_COVER-1)*sales(m+2)) / (MDAYS[m+1]+(MONTHS_COVER-1)*MDAYS[m+2]); }
+
+function monthlyActuals(){
+  const out=Array(12).fill(null), cnt=Array(12).fill(0), sum=Array(12).fill(0);
+  weekly.forEach(w=>{ if(w.date.getFullYear()===PLAN_YEAR){ const m=w.date.getMonth(); sum[m]+=w.value; cnt[m]++; } });
+  for(let m=0;m<12;m++) if(cnt[m]) out[m]=sum[m]/cnt[m];
+  return {avg:out,count:cnt};
+}
+
+let chartGoal=null, chartCOGS=null;
+const axis = {ticks:{color:'#5a5f70',font:{size:11}},grid:{color:'rgba(255,255,255,0.04)'},border:{display:false}};
+const xaxis= {ticks:{color:'#5a5f70',font:{size:11},maxRotation:0,autoSkip:false},grid:{display:false},border:{display:false}};
+
+function compute(){
+  const dateStr = $('curDate').value || isoLocal(new Date());
+  const [dYr,dMo,dDy] = dateStr.split('-').map(Number);
+  const curMonth = dMo-1;
+  const cogs   = (parseFloat($('cogsPct').value)||48.5)/100;
+  const tolPct = parseInt($('tolerance').value)/100;
+  const capPct = CAP_STOPS[parseInt($('cashCap').value)]/100;
+  const buf    = BUF_STOPS[parseInt($('buffer').value)]/100;
+  const curInv = parseFloat($('curInv').value)||0;
+  const weekRev= parseFloat($('weekRev').value)||0;
+  const forcedPO=parseFloat($('forcedPO').value)||0;
+
+  const goals = MNAMES.map((_,m)=>goalFor(m,cogs,buf));
+  const goal  = goals[curMonth], tol = goal*tolPct, lo=goal-tol, hi=goal+tol;
+  const gap   = goal-curInv;                       // + = under goal
+  const base  = dailyCogs(curMonth,cogs)*7;        // weekly COGS burn
+  const cap   = weekRev*capPct;                    // weekly cash cap
+  const discretionary = Math.max(0, cap-forcedPO);
+  const dos   = curInv/fwdDailyCogs(curMonth,cogs);
+
+  $('toleranceSub').textContent = `${MFULL[curMonth]} goal ${fd(goal)} → band ${fd(lo)} to ${fd(hi)} (±${fd(tol)})`;
+  $('cashCapSub').textContent  = `= ${fd(cap)} per week at ${fd(weekRev)} weekly revenue`;
+  $('tolBox').textContent = '±'+Math.round(tolPct*100)+'%';
+  $('lgBand').textContent = $('lgBand2').textContent = `Tolerance band (±${Math.round(tolPct*100)}%)`;
+
+  // Buy decision
+  let buy, mode, raw;
+  if(gap < -tol){ buy=0; raw=0; mode='pause'; }
+  else if(gap > tol){ raw=base+(gap-tol); buy=Math.min(raw,discretionary); mode= raw>discretionary?'cap':'buy'; }
+  else { raw=base; buy=Math.min(base,discretionary); mode='replenish'; }
+
+  // Goal band bar: zoomed view from 50% to 150% of goal (widened if inventory falls outside)
+  const smin = Math.min(goal*0.5, curInv*0.95), smax = Math.max(goal*1.5, curInv*1.05);
+  const P = v=>Math.max(0,Math.min(100,(v-smin)/(smax-smin)*100));
+  const clr = curInv<lo?'var(--red)':curInv>hi?'var(--amber)':'var(--green)';
+  $('gbMonth').textContent = MFULL[curMonth];
+  $('gbBand').style.cssText = `left:${P(lo)}%;width:${P(hi)-P(lo)}%;`;
+  $('gbGoal').style.left = `calc(${P(goal)}% - 1px)`;
+  $('gbActual').style.cssText = `left:${P(curInv)}%;background:${clr};`;
+  $('gbActualTag').style.cssText = `left:${P(curInv)}%;color:${clr};`;
+  $('gbActualTag').textContent = 'Actual '+fd(curInv);
+  $('gbLabels').innerHTML =
+    `<span style="left:0;transform:none;color:var(--text3);">${fd(smin)}</span>`+`<span style="left:100%;transform:translateX(-100%);color:var(--text3);">${fd(smax)}</span>`+
+    `<span style="left:${P(lo)}%;color:var(--red);">${fd(lo)} low</span>`+
+    `<span style="left:${P(goal)}%;color:var(--green);top:0;">${fd(goal)} goal</span>`+
+    `<span style="left:${P(hi)}%;color:var(--amber);">${fd(hi)} high</span>`;
+  // keep the three labels from overlapping when the band is narrow
+  const spans=$('gbLabels').querySelectorAll('span');
+  if(P(hi)-P(lo) < 22){ spans[2].style.top='0'; spans[3].style.top='15px'; spans[4].style.top='0'; $('gbLabels').style.height='32px'; }
+  else { $('gbLabels').style.height='18px'; }
+  $('goalSummary').textContent = `Inv: ${fd(curInv)}  |  Goal: ${fd(goal)}  |  Gap: ${gap>=0?'+':''}${fd(gap)}`;
+
+  // Alert
+  const ab=$('alertBox');
+  if(gap < -tol){
+    ab.className='alert warn';
+    ab.innerHTML=`<strong>Over goal by ${fd(-gap)} — ${fd(-gap-tol)} above the ±${Math.round(tolPct*100)}% band.</strong> Reduce weekly spend below the COGS burn rate and let sales draw inventory down.`;
+  } else if(gap > tol){
+    const rec=gap-tol, wks=Math.ceil(rec/Math.max(1,cap-base));
+    ab.className='alert danger';
+    ab.innerHTML=`<strong>Under goal by ${fd(gap)} — ${fd(rec)} below the ±${Math.round(tolPct*100)}% band.</strong> Base replenishment (${fd(base)}/wk) plus recovery needed. `+
+      (raw>discretionary ? (cap>base ? `Full catch-up exceeds the weekly cash cap (${fd(cap)}). At the cap, recovery takes about ${wks} week${wks>1?'s':''}. ` : `The cash cap (${fd(cap)}) is below the weekly COGS burn, so inventory cannot recover at this setting. `)+`This week: buy <strong>${fd(buy)}</strong>.`
+        : `Recovery fits within the cash cap this week. Buy <strong>${fd(buy)}</strong>.`);
+  } else {
+    ab.className='alert success';
+    ab.innerHTML=`<strong>Within the ±${Math.round(tolPct*100)}% band of the ${MFULL[curMonth]} goal (as of ${dateStr}).</strong> Base replenishment this week: <strong>${fd(buy)}</strong>, matching the weekly COGS burn of ${fd(base)}.`;
+  }
+
+  // Formula box
+  const modeLabel={buy:'recovery (under goal)',pause:'paused — over goal',cap:'capped (under goal)',replenish:'standard replenishment'}[mode];
+  $('formulaBox').innerHTML=
+    `<span class="hl">Base goal</span>            =  cycle stock ${fd(cycleStock(curMonth,cogs))} − 3PL/D2C ${fd(D2C[curMonth])}  =  ${fd(baseGoal(curMonth,cogs))}<br>`+
+    `<span class="hl">Monthly goal</span>         =  base goal ${fd(baseGoal(curMonth,cogs))} × (1 ${buf<0?'−':'+'} ${Math.abs(Math.round(buf*100))}% safety buffer)  =  <span class="hl">${fd(goal)}</span><br>`+
+    `<span class="hl">Weekly COGS burn</span>     =  ${MNAMES[curMonth]} daily COGS × 7  =  ${fd(dailyCogs(curMonth,cogs))}/day × 7  =  <span class="hl">${fd(base)}</span><br>`+
+    `<span class="hl-blue">Gap to goal</span>          =  ${fd(goal)} − ${fd(curInv)}  =  <span class="hl-blue">${gap>=0?'+':''}${fd(gap)}</span>   ${Math.abs(gap)<=tol?'✓ within band':gap>0?'▲ under — add recovery':'▼ over — reduce spend'}<br>`+
+    `<span class="hl-blue">Cash cap (weekly)</span>    =  ${CAP_STOPS[parseInt($('cashCap').value)]}% × ${fd(weekRev)} weekly revenue  =  <span class="hl-blue">${fd(cap)}</span><br>`+
+    (forcedPO>0?`<span class="hl-amber">Forced POs</span>           =  customer orders this week  =  <span class="hl-amber">−${fd(forcedPO)}</span>  →  discretionary budget: <span class="hl-blue">${fd(discretionary)}</span><br>`:'')+
+    `<span class="hl">Discretionary buy</span>    =  ${fd(raw)} → capped at ${fd(discretionary)}  =  <span class="hl" style="font-size:14px;">${fd(buy)}</span>  <span style="color:var(--text3);font-size:11px;">[${modeLabel}]</span><br>`+
+    `<span class="hl">Total spend this week</span> =  ${fd(buy)} + ${fd(forcedPO)}  =  <span class="hl" style="font-size:14px;color:var(--amber);">${fd(buy+forcedPO)}</span>`;
+
+  // Metrics
+  const mets=[
+    {label:'vs monthly goal', val:(gap>=0?'Under ':'Over ')+fd(Math.abs(gap)), sub:MFULL[curMonth]+' goal: '+fd(goal), cls:gap>tol?'red':gap<-tol?'amber':'green'},
+    {label:'Buy this week', val:fd(buy), sub:{replenish:'Matches COGS burn',pause:'Paused — over goal',cap:'Capped by cash limit',buy:'Recovery + replenish'}[mode], cls:mode==='pause'?'red':mode==='cap'?'amber':'green'},
+    {label:'Days of supply', val:Math.round(dos)+'d', sub:'At goal: '+Math.round(goal/fwdDailyCogs(curMonth,cogs))+'d', cls:'blue'},
+    {label:'Weekly COGS burn', val:fd(base), sub:fd(dailyCogs(curMonth,cogs))+'/day × 7', cls:'blue'},
+    {label:'Cash cap (weekly)', val:fd(cap), sub:CAP_STOPS[parseInt($('cashCap').value)]+'% of '+fd(weekRev)+' rev', cls:'blue'},
+  ];
+  $('metricsRow').innerHTML=mets.map(m=>`<div class="metric"><div class="metric-label">${m.label}</div><div class="metric-value ${m.cls}">${m.val}</div><div class="metric-sub">${m.sub}</div></div>`).join('');
+
+  // ── Full-year historical chart ──
+  const act=monthlyActuals();
+  const lows=goals.map(g=>g*(1-tolPct)), highs=goals.map(g=>g*(1+tolPct));
+  const bases=MNAMES.map((_,m)=>baseGoal(m,cogs));
+  if(chartGoal) chartGoal.destroy();
+  chartGoal=new Chart($('goalChart'),{
+    data:{labels:MNAMES,datasets:[
+      {type:'line',label:'Band high',data:highs,borderColor:'rgba(62,201,122,0.35)',borderWidth:1,pointRadius:0,fill:'+1',backgroundColor:'rgba(62,201,122,0.16)',tension:0.3,order:3},
+      {type:'line',label:'Band low',data:lows,borderColor:'rgba(62,201,122,0.35)',borderWidth:1,pointRadius:0,fill:false,tension:0.3,order:3},
+      {type:'line',label:'Goal',data:goals,borderColor:'#3ec97a',borderWidth:2.5,pointRadius:3,pointBackgroundColor:'#3ec97a',tension:0.3,order:2},
+      {type:'line',label:'Base goal (no buffer)',data:bases,borderColor:'#5a5f70',borderDash:[5,4],borderWidth:1.5,pointRadius:0,tension:0.3,order:2,hidden:buf===0},
+      {type:'bar',label:'Actual (avg of weekly values)',data:act.avg,backgroundColor:act.avg.map((v,i)=>v==null?'transparent':(v<lows[i]?'rgba(224,86,86,0.8)':v>highs[i]?'rgba(245,166,35,0.8)':'rgba(91,156,246,0.75)')),borderRadius:4,barPercentage:0.55,order:1}
+    ]},
+    options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},
+      plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>{
+        if(c.raw==null) return null;
+        let s=' '+c.dataset.label+': '+fd(c.raw);
+        if(c.dataset.type==='bar'){ const n=act.count[c.dataIndex]; s+=` (${n} weekly value${n>1?'s':''})`; }
+        return s; }}}},
+      scales:{x:xaxis,y:{...axis,ticks:{...axis.ticks,callback:v=>'$'+(v/1e6).toFixed(1)+'M'}}}}
+  });
+  const monthsWith=act.count.filter(c=>c>0).length;
+  $('histNote').innerHTML = monthsWith
+    ? `Actual bars are the average of the weekly SkuVault inventory values in each month (${monthsWith} month${monthsWith>1?'s':''} so far). Bar color: blue = inside the band, red = under, amber = over.`
+    : `No 2027 inventory values yet. The weekly SkuVault job adds one value every Monday, and each month's bar shows the average of its 4–5 weekly values.`;
+
+  // ── COGS by brand ──
+  const tsgD=MNAMES.map((_,m)=>TSG[m]*cogs/MDAYS[m]), fjD=MNAMES.map((_,m)=>FJ[m]*cogs/MDAYS[m]);
+  if(chartCOGS) chartCOGS.destroy();
+  chartCOGS=new Chart($('cogsChart'),{type:'line',
+    data:{labels:MNAMES,datasets:[
+      {label:'True Spec Golf',data:tsgD,borderColor:'#5b9cf6',backgroundColor:'#5b9cf6',borderWidth:2,tension:0.35,pointRadius:MNAMES.map((_,i)=>i===curMonth?5:3)},
+      {label:'Fairway Jockey',data:fjD,borderColor:'#b48cf2',backgroundColor:'#b48cf2',borderWidth:2,tension:0.35,pointRadius:MNAMES.map((_,i)=>i===curMonth?5:3)}
+    ]},
+    options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},
+      plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>' '+c.dataset.label+': $'+Math.round(c.raw).toLocaleString()+'/day',footer:it=>'Total: $'+Math.round(it.reduce((a,b)=>a+b.raw,0)).toLocaleString()+'/day'}}},
+      scales:{x:xaxis,y:{...axis,min:0,ticks:{...axis.ticks,callback:v=>'$'+Math.round(v/1000)+'K'}}}}
+  });
+  const pk=[...Array(12).keys()].reduce((a,b)=>tsgD[b]+fjD[b]>tsgD[a]+fjD[a]?b:a,0);
+  $('cogsNote').textContent=`Peak combined burn in ${MFULL[pk]} (~${fd(tsgD[pk]+fjD[pk])}/day: True Spec ${fd(tsgD[pk])}, Fairway Jockey ${fd(fjD[pk])}). The look-ahead goal builds inventory in January and February ahead of that peak.`;
+  let t='<table><thead><tr><th>Month</th><th>Goal</th><th>Daily COGS (total)</th><th>Days of supply at goal</th></tr></thead><tbody>';
+  for(let m=0;m<12;m++){
+    t+=`<tr class="${m===curMonth?'active':''}"><td>${MNAMES[m]}</td><td>${fd(goals[m])}</td><td>${fd(tsgD[m]+fjD[m])}/d</td><td>${Math.round(goals[m]/fwdDailyCogs(m,cogs))}d</td></tr>`;
+  }
+  $('dohTable').innerHTML=t+'</tbody></table>';
+
+  $('footerStats').textContent=`2027 plan sales: ${fd(MNAMES.reduce((a,_,m)=>a+sales(m),0))} (TSG ${fd(TSG.slice(0,12).reduce((a,b)=>a+b,0))} · FJ ${fd(FJ.slice(0,12).reduce((a,b)=>a+b,0))}) · COGS ${(cogs*100).toFixed(1)}% · ${TURNS}x turns target`;
+}
+
+// ── Inputs ──
+function setDefaultsForDate(){
+  const ds=$('curDate').value||isoLocal(new Date());
+  const m=parseInt(ds.split('-')[1])-1;
+  const wr=Math.round(sales(m)/MDAYS[m]*7/1000)*1000;
+  if(!$('weekRev').dataset.touched) $('weekRev').value=wr;
+  $('weekRevHint').textContent=`2027 plan for ${MFULL[m]}: ${fd(sales(m)/MDAYS[m]*7)} / week (TSG + FJ).`;
+}
+function setInvFromUploads(){
+  const last=weekly.length?weekly[weekly.length-1]:null;
+  if(last){
+    if(!$('curInv').dataset.touched) $('curInv').value=Math.round(last.value);
+    $('curInvHint').textContent=`Latest SkuVault value: ${fd(last.value)} on ${isoLocal(last.date)}. Type over it to test a different number.`;
+  } else {
+    if(!$('curInv').value) $('curInv').value=2800000;
+    $('curInvHint').textContent=`No SkuVault values yet — type the latest value.`;
+  }
+}
+
+const today=new Date();
+$('curDate').value=isoLocal(today);
+$('headerDate').textContent=today.toLocaleDateString('en-US',{weekday:'short',year:'numeric',month:'short',day:'numeric'});
+
+[['tolerance','toleranceVal',v=>'±'+v+'%'],
+ ['cashCap','cashCapVal',v=>CAP_STOPS[v]+'%'],
+ ['buffer','bufferVal',v=>pct(BUF_STOPS[v])]
+].forEach(([id,out,fmt])=>{
+  const upd=()=>{ $(out).textContent=fmt(parseInt($(id).value)); compute(); };
+  $(id).addEventListener("input",upd);
+});
+['curInv','weekRev'].forEach(id=>$(id).addEventListener('input',()=>{ $(id).dataset.touched='1'; compute(); }));
+['cogsPct','forcedPO'].forEach(id=>$(id).addEventListener('input',compute));
+$('curDate').addEventListener('change',()=>{ setDefaultsForDate(); compute(); });
+
+setDefaultsForDate(); setInvFromUploads(); compute();
+
+// ── Tabs ──
+function showTab(name){
+  ['goals','health'].forEach(n=>{ const on=n===name; $('tab-'+n).setAttribute('aria-selected',on); $('pane-'+n).hidden=!on; });
+  if(location.hash!=='#'+name) history.replaceState(null,'','#'+name);
+  if(name==='health' && ihTrend) ihTrend.resize();
+}
+['goals','health'].forEach(n=>$('tab-'+n).addEventListener('click',()=>showTab(n)));
+if(location.hash==='#health') showTab('health');
+
+// ── Data loading ──
+function parseCSV(text){
+  if(text.charCodeAt(0)===0xFEFF) text=text.slice(1);
+  const rows=[]; let row=[],f='',q=false;
+  for(let i=0;i<text.length;i++){ const c=text[i];
+    if(q){ if(c==='"'){ if(text[i+1]==='"'){f+='"';i++;} else q=false; } else f+=c; continue; }
+    if(c==='"') q=true; else if(c===',') {row.push(f);f='';} else if(c==='\n'){row.push(f);rows.push(row);row=[];f='';} else if(c!=='\r') f+=c; }
+  if(f!==''||row.length){row.push(f);rows.push(row);}
+  return rows.filter(r=>r.length>1||(r[0]||'').trim()!=='');
+}
+const num=v=>{ const x=parseFloat(String(v??'').replace(/[$,"\s]/g,'')); return isNaN(x)?null:x; };
+const get=(url)=>fetch(url+'?v='+Date.now()).then(r=>r.ok?r.text():'').catch(()=>'');
+
+Promise.all([get(DATA_FILE), get(AGING_FILE), get(AGING_META)]).then(([vals, aging, metaTxt])=>{
+  // weekly values (header-aware; old files with just date,inventory_value still work)
+  const t=parseCSV(vals);
+  if(t.length>1){
+    const h=t[0].map(x=>x.trim().toLowerCase()), ix=k=>h.indexOf(k);
+    const iv=ix('inventory_value')>=0?ix('inventory_value'):1;
+    weekly=t.slice(1).filter(r=>/^\d{4}-\d{2}-\d{2}$/.test((r[0]||'').trim())).map(r=>{
+      const [y,m,d]=r[0].trim().split('-').map(Number);
+      return {date:new Date(y,m-1,d), value:num(r[iv]), total:num(r[ix('total_value')]), healthy:num(r[ix('healthy_value')]), unhealthy:num(r[ix('unhealthy_value')])};
+    }).filter(w=>w.value!=null).sort((a,b)=>a.date-b.date);
+  }
+  setInvFromUploads(); compute();
+
+  let meta={}; try{ meta=JSON.parse(metaTxt||'{}'); }catch(e){}
+  const rows=aging?rowsFromAgingCSV(aging):[];
+  if(rows.length) renderHealth(rows);
+  renderTrend();
+  const last=weekly.length?weekly[weekly.length-1]:null;
+  $('dataStatus').innerHTML = meta.asOf
+    ? `SkuVault data as of <b>${meta.asOf}</b>`+(meta.updatedAt?` · pulled ${new Date(meta.updatedAt).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}`:'')+(meta.source?` · ${meta.source}`:'')+(last?` · goal-tracking value ${fd(last.value)}`:'')
+    : (last?`Latest inventory value: <b>${fd(last.value)}</b> on ${isoLocal(last.date)}. Inventory Health data has not been pulled yet.`:`No SkuVault data yet. The weekly job fills this in every Monday.`);
+  if(!rows.length) $('ihTakeaway').textContent='No Inventory Health data yet. It appears after the first weekly SkuVault pull.';
+});
+
+// ── Inventory Health (FIFO aging rows produced by scripts/pull_skuvault.py) ──
+const BK=[
+  {k:'0_30',label:'0–30 days',status:'Healthy',c:'var(--b0)'},
+  {k:'31_90',label:'31–90 days',status:'Healthy',c:'var(--b1)'},
+  {k:'91_180',label:'91–180 days',status:'Unhealthy',c:'var(--b2)'},
+  {k:'181_365',label:'181–365 days',status:'Unhealthy',c:'var(--b3)'},
+  {k:'366_plus',label:'366+ days',status:'Unhealthy',c:'var(--b4)'}];
+const IH_NUMS=new Set(['qty_available','unit_cost','total_value','units_0_30','units_31_90','units_91_180','units_181_365','units_366_plus',
+  'value_0_30','value_31_90','value_91_180','value_181_365','value_366_plus','oldest_unit_age_days','avg_unit_age_days','days_since_last_receipt','units_without_receipt_history','aged_value_91_plus']);
+const fInt=x=>Math.round(x).toLocaleString('en-US');
+const money=x=>'$'+Math.round(x).toLocaleString('en-US');
+const money2=x=>'$'+x.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const pc1=x=>(x*100).toFixed(1)+'%';
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function rowsFromAgingCSV(text){
+  const t=parseCSV(text); if(t.length<2) return []; const h=t[0].map(x=>x.trim());
+  return t.slice(1).map(r=>{ const o={}; h.forEach((c,i)=>{ const v=r[i]??''; o[c]=IH_NUMS.has(c)?(v===''?'':Number(v)):v; }); return o; });
+}
+const tip=$('ihTip');
+function showTip(e,html){ tip.innerHTML=html; tip.hidden=false; const w=tip.offsetWidth; let x=e.clientX+12; if(x+w>innerWidth-8) x=e.clientX-w-12; tip.style.left=x+'px'; tip.style.top=(e.clientY+14)+'px'; }
+const hideTip=()=>{ tip.hidden=true; };
+function cell(tr,text,cls){ const td=document.createElement('td'); td.textContent=text; if(cls) td.className=cls; tr.appendChild(td); return td; }
+function miniBar(vals,total){
+  const d=document.createElement('div'); d.className='mini';
+  vals.forEach((v,i)=>{ if(v<=0||!total) return; const s=document.createElement('div'); s.style.width=(v/total*100)+'%'; s.style.background=BK[i].c; d.appendChild(s); });
+  d.addEventListener('mousemove',e=>showTip(e,BK.map((b,i)=>`<div><span class="sw" style="background:${b.c}"></span>${b.label}: ${money(vals[i])} (${total?pc1(vals[i]/total):'0.0%'})</div>`).join('')));
+  d.addEventListener('mouseleave',hideTip); return d;
+}
+function groupTable(id,rows,key){
+  const m=new Map();
+  for(const r of rows){ const k=r[key]||'(none)'; let g=m.get(k); if(!g) m.set(k,g={name:k,value:0,v:[0,0,0,0,0]}); g.value+=r.total_value; BK.forEach((b,i)=>g.v[i]+=r['value_'+b.k]); }
+  const gs=[...m.values()].map(g=>({...g,aged:g.v[2]+g.v[3]+g.v[4]})).filter(g=>g.value>0).sort((a,b)=>b.aged-a.aged);
+  $(id).querySelector('tbody').replaceChildren(...gs.map(g=>{ const tr=document.createElement('tr');
+    cell(tr,g.name,'txt'); cell(tr,money(g.value)); cell(tr,money(g.aged)); cell(tr,pc1(g.aged/g.value));
+    const td=document.createElement('td'); td.className='txt'; td.appendChild(miniBar(g.v,g.value)); tr.appendChild(td); return tr; }));
+}
+let IH=[], ihSortKey='aged_value_91_plus', ihSortDir=-1, ihQuery='';
+function renderHealth(rows){
+  IH=rows;
+  const sum=c=>rows.reduce((s,r)=>s+(r[c]||0),0);
+  const U=BK.map(b=>sum('units_'+b.k)), V=BK.map(b=>sum('value_'+b.k));
+  const TU=U.reduce((a,b)=>a+b,0), TV=sum('total_value'), hV=V[0]+V[1], hU=U[0]+U[1];
+  const skus366=rows.filter(r=>r.units_366_plus>0).length;
+  const moneyC=x=>'$'+Intl.NumberFormat('en',{notation:'compact',maximumFractionDigits:2}).format(x);
+  $('ihTakeaway').innerHTML=`<b>${pc1(1-hV/TV)}</b> of inventory value (${esc(moneyC(TV-hV))}) has been on hand more than 90 days, and <b>${pc1(V[4]/TV)}</b> (${esc(moneyC(V[4]))}) is over a year old. By units, ${pc1(hU/TU)} of stock is in the healthy 0–90 day range.`;
+  $('ihValue').textContent=moneyC(TV); $('ihValueS').textContent=`${fInt(TU)} units · ${fInt(rows.length)} SKUs`;
+  $('ihHealthy').textContent=pc1(hV/TV); $('ihHealthyS').textContent=money(hV);
+  $('ihUnhealthy').textContent=pc1(1-hV/TV); $('ihUnhealthyS').textContent=money(TV-hV);
+  $('ih366').textContent=moneyC(V[4]); $('ih366S').textContent=`${pc1(V[4]/TV)} of total value`;
+  $('ihSkus366').textContent=fInt(skus366); $('ihSkus366S').textContent=`of ${fInt(rows.length)} SKUs in stock`;
+  $('ihStacks').replaceChildren(...[['By units',U,TU,fInt],['By value',V,TV,money]].map(([lab,arr,tot,f])=>{
+    const row=document.createElement('div'); row.className='ih-stack-row';
+    const l=document.createElement('div'); l.className='sl'; l.textContent=lab; row.appendChild(l);
+    const st=document.createElement('div'); st.className='ih-stack';
+    arr.forEach((v,i)=>{ if(v<=0) return; const sg=document.createElement('div'); sg.className='ih-seg';
+      sg.style.width=(v/tot*100)+'%'; sg.style.background=BK[i].c; sg.textContent=v/tot>=0.06?pc1(v/tot):'';
+      sg.addEventListener('mousemove',e=>showTip(e,`<div style="color:var(--text3)">${BK[i].label} · ${BK[i].status}</div><div>${f(v)} (${pc1(v/tot)})</div>`));
+      sg.addEventListener('mouseleave',hideTip); st.appendChild(sg); });
+    row.appendChild(st); return row; }));
+  $('ihLegend').innerHTML=BK.map(b=>`<div class="legend-item"><span class="sw" style="background:${b.c}"></span>${b.label} · ${b.status}</div>`).join('');
+  $('ihBucketTable').querySelector('tbody').replaceChildren(...BK.map((b,i)=>{ const tr=document.createElement('tr');
+    const td=document.createElement('td'); td.className='txt'; td.innerHTML=`<span class="sw" style="background:${b.c}"></span>${b.label}`; tr.appendChild(td);
+    const td2=document.createElement('td'); td2.className='txt'; td2.innerHTML=`<span class="pill" style="background:${b.c}">${b.status}</span>`; tr.appendChild(td2);
+    cell(tr,fInt(U[i])); cell(tr,pc1(U[i]/TU)); cell(tr,money(V[i])); cell(tr,pc1(V[i]/TV)); return tr; }));
+  $('ihBucketTable').querySelector('tfoot').innerHTML=`<tr><td class="txt" style="padding:6px 8px;font-weight:600;">Total</td><td></td><td style="text-align:right;padding:6px 8px;font-family:var(--mono);">${fInt(TU)}</td><td style="text-align:right;padding:6px 8px;font-family:var(--mono);">100%</td><td style="text-align:right;padding:6px 8px;font-family:var(--mono);">${money(TV)}</td><td style="text-align:right;padding:6px 8px;font-family:var(--mono);">100%</td></tr>`;
+  groupTable('ihClassTable',rows,'classification');
+  groupTable('ihSupplierTable',rows,'supplier');
+  const top=rows.slice().sort((a,b)=>b.aged_value_91_plus-a.aged_value_91_plus).slice(0,25).filter(r=>r.aged_value_91_plus>0);
+  $('ihTopTable').querySelector('tbody').replaceChildren(...top.map(x=>{ const tr=document.createElement('tr');
+    cell(tr,x.sku,'sku'); cell(tr,x.supplier,'txt'); cell(tr,x.classification,'txt'); cell(tr,fInt(x.qty_available)); cell(tr,money2(x.unit_cost));
+    cell(tr,money2(x.aged_value_91_plus)); cell(tr,x.oldest_unit_age_days===''?'n/a':fInt(x.oldest_unit_age_days));
+    cell(tr,x.days_since_last_receipt===''?'none on record':fInt(x.days_since_last_receipt)); return tr; }));
+  drawSku();
+}
+const IH_LIMIT=300;
+document.querySelectorAll('#ihSkuTable th button').forEach(btn=>btn.addEventListener('click',()=>{
+  const k=btn.dataset.k; if(ihSortKey===k) ihSortDir=-ihSortDir; else { ihSortKey=k; ihSortDir=IH_NUMS.has(k)?-1:1; } drawSku(); }));
+$('ihSearch').addEventListener('input',e=>{ ihQuery=e.target.value.trim().toLowerCase(); drawSku(); });
+function drawSku(){
+  document.querySelectorAll('#ihSkuTable th').forEach(th=>{ const b=th.querySelector('button'); th.setAttribute('aria-sort',b&&b.dataset.k===ihSortKey?(ihSortDir>0?'ascending':'descending'):'none'); });
+  let rows=IH;
+  if(ihQuery) rows=rows.filter(x=>(x.sku+' '+x.supplier+' '+x.classification).toLowerCase().includes(ihQuery));
+  const val=x=>IH_NUMS.has(ihSortKey)?(x[ihSortKey]===''?-1:x[ihSortKey]):String(x[ihSortKey]);
+  rows=rows.slice().sort((a,b)=>{ const A=val(a),B=val(b); return (A<B?-1:A>B?1:0)*ihSortDir; });
+  $('ihShown').textContent=rows.length>IH_LIMIT?`Showing the first ${fInt(IH_LIMIT)} of ${fInt(rows.length)} matching SKUs; search to narrow it.`:`${fInt(rows.length)} matching SKUs.`;
+  const hc=['h0','h1','h2','h3','h4'];
+  $('ihSkuTable').querySelector('tbody').replaceChildren(...rows.slice(0,IH_LIMIT).map(x=>{ const tr=document.createElement('tr');
+    cell(tr,x.sku,'sku'); cell(tr,x.supplier,'txt'); cell(tr,x.classification,'txt'); cell(tr,fInt(x.qty_available)); cell(tr,money2(x.total_value));
+    BK.forEach((b,i)=>{ const u=x['units_'+b.k]; cell(tr,u?fInt(u):'·',u?hc[i]:''); });
+    cell(tr,x.avg_unit_age_days===''?'n/a':fInt(x.avg_unit_age_days)); return tr; }));
+}
+function renderTrend(){
+  const pts=weekly.filter(w=>w.healthy!=null&&w.unhealthy!=null);
+  if(pts.length<2) return;            // needs at least two weekly pulls
+  $('ihTrendCard').hidden=false;
+  const labels=pts.map(w=>w.date.toLocaleDateString('en-US',{month:'short',day:'numeric'}));
+  ihTrend=new Chart($('ihTrendChart'),{
+    data:{labels,datasets:[
+      {type:'bar',label:'Healthy',data:pts.map(w=>w.healthy),backgroundColor:'#35A862',stack:'v',yAxisID:'y',order:2},
+      {type:'bar',label:'Unhealthy',data:pts.map(w=>w.unhealthy),backgroundColor:'#DD5845',stack:'v',yAxisID:'y',order:2},
+      {type:'line',label:'Unhealthy %',data:pts.map(w=>w.unhealthy/(w.healthy+w.unhealthy)*100),borderColor:'#f5a623',backgroundColor:'#f5a623',borderWidth:2,pointRadius:3,tension:0.3,yAxisID:'y1',order:1}
+    ]},
+    options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},
+      plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>c.dataset.yAxisID==='y1'?' '+c.dataset.label+': '+c.raw.toFixed(1)+'%':' '+c.dataset.label+': '+fd(c.raw)}}},
+      scales:{x:{...xaxis,stacked:true,ticks:{...xaxis.ticks,autoSkip:true}},y:{...axis,stacked:true,ticks:{...axis.ticks,callback:v=>'$'+(v/1e6).toFixed(1)+'M'}},
+        y1:{...axis,position:'right',min:0,grid:{display:false},ticks:{...axis.ticks,callback:v=>v+'%'}}}}
+  });
+}
+</script>
+</body>
+</html>
