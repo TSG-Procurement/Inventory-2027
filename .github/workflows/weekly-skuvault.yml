@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "0 13 * * 1"     # Mondays 13:00 UTC = 6:00 AM Arizona
   workflow_dispatch:          # adds a "Run workflow" button on the Actions tab
+    inputs:
+      send_emails:
+        description: "Also send the weekly email snapshots"
+        type: boolean
+        default: false
 
 permissions:
   contents: write             # commit the refreshed data files
@@ -48,3 +53,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh api -X POST "repos/${{ github.repository }}/pages/builds" || echo "Pages will pick up the change on its own."
+
+      # Monday runs always send the emails; manual runs only when the box above is ticked.
+      # Each report goes only to its own list (FINANCE_/GOALS_/HEALTH_EMAIL_TO), and nothing is sent
+      # until SMTP_HOST is set. Recipients can be repository variables (easy to edit) or secrets.
+      - name: Email the weekly snapshots
+        if: github.event_name == 'schedule' || inputs.send_emails
+        env:
+          SMTP_HOST: ${{ vars.SMTP_HOST || secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ vars.SMTP_PORT || secrets.SMTP_PORT }}
+          SMTP_USER: ${{ vars.SMTP_USER || secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          EMAIL_FROM: ${{ vars.EMAIL_FROM || secrets.EMAIL_FROM }}
+          FINANCE_EMAIL_TO: ${{ vars.FINANCE_EMAIL_TO || secrets.FINANCE_EMAIL_TO }}
+          FINANCE_EMAIL_CC: ${{ vars.FINANCE_EMAIL_CC || secrets.FINANCE_EMAIL_CC }}
+          GOALS_EMAIL_TO: ${{ vars.GOALS_EMAIL_TO || secrets.GOALS_EMAIL_TO }}
+          GOALS_EMAIL_CC: ${{ vars.GOALS_EMAIL_CC || secrets.GOALS_EMAIL_CC }}
+          HEALTH_EMAIL_TO: ${{ vars.HEALTH_EMAIL_TO || secrets.HEALTH_EMAIL_TO }}
+          HEALTH_EMAIL_CC: ${{ vars.HEALTH_EMAIL_CC || secrets.HEALTH_EMAIL_CC }}
+        run: python scripts/send_email_reports.py
