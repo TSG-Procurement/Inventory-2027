@@ -291,8 +291,7 @@ def build_goals(url, today):
              + kpis([("Cash tied up", fd(last["value"]), f"{fd(last['avail'])} inventory + {fd(last['po'])} POs", color),
                      (f"{month} goal", fd(g["goal"]), f"band {fd(g['lo'])} – {fd(g['hi'])}", None),
                      ("Gap to goal", ("+" if g["gap"] >= 0 else "") + fd(g["gap"]), "+ = under goal", None),
-                     ("Buy this week", fd(g["buy"]), f"cash cap {fd(g['cap'])}", None),
-                     ("Days of supply", f"{round(g['dos'])}d", f"burn {fd(g['burn'])}/wk", None)])
+                     ("Buy this week", fd(g["buy"]), f"cash cap {fd(g['cap'])}", None)])
              + table(f"{year} by month: available inventory + open POs vs goal", ["Month", "Goal", "Band", "Available", "Open POs",
                      "Cash tied up", "Status", "Blue = available, purple = open POs"], rows, raw_cols=(7,),
                      note="Each month is the average of its weekly SkuVault values. Months without data are blank.")
@@ -308,7 +307,7 @@ def build_goals(url, today):
     text = [status, action, "",
             f"Cash tied up: {fd(last['value'])} ({fd(last['avail'])} available inventory + {fd(last['po'])} open POs)",
             f"{month} goal: {fd(g['goal'])} (band {fd(g['lo'])} to {fd(g['hi'])})",
-            f"Buy this week: {fd(g['buy'])}  ·  Weekly COGS burn: {fd(g['burn'])}  ·  Days of supply: {round(g['dos'])}"]
+            f"Buy this week: {fd(g['buy'])}  ·  Weekly COGS burn: {fd(g['burn'])}"]
     return subject, "\n".join(text), body, []
 
 
