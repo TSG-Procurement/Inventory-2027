@@ -97,9 +97,12 @@
   /* Goal band bar */
   .gb-wrap{position:relative;height:46px;margin-top:6px;}
   .gb-track{position:absolute;top:16px;left:0;right:0;height:14px;background:var(--surface2);border-radius:7px;}
-  .gb-band{position:absolute;top:16px;height:14px;background:rgba(62,201,122,0.22);border-left:2px solid rgba(62,201,122,0.7);border-right:2px solid rgba(62,201,122,0.7);}
-  .gb-goal{position:absolute;top:10px;width:2px;height:26px;background:var(--green);}
-  .gb-actual{position:absolute;top:13px;width:20px;height:20px;margin-left:-10px;border-radius:50%;border:3px solid var(--bg);}
+  .gb-band{position:absolute;top:11px;height:24px;z-index:2;background:rgba(62,201,122,0.18);border:2px solid rgba(62,201,122,0.85);border-radius:3px;box-sizing:border-box;}
+  .gb-goal{position:absolute;top:8px;width:2px;height:30px;z-index:3;background:var(--green);}
+  .gb-seg{position:absolute;top:17px;height:12px;}
+  .gb-seg.avail{background:rgba(91,156,246,0.9);border-radius:6px 0 0 6px;}
+  .gb-seg.po{background:rgba(180,140,242,0.9);border-radius:0 6px 6px 0;}
+  .gb-seg.avail.solo{border-radius:6px;}
   .gb-tag{position:absolute;top:-6px;transform:translateX(-50%);font-size:11px;font-family:var(--mono);white-space:nowrap;}
   .gb-labels{position:relative;height:18px;font-size:11px;font-family:var(--mono);}
   .gb-labels span{position:absolute;transform:translateX(-50%);white-space:nowrap;}
@@ -149,7 +152,7 @@
   .ih-tip{position:fixed;pointer-events:none;background:var(--surface2);border:1px solid var(--border2);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.4);padding:6px 10px;font-size:12px;z-index:20;white-space:nowrap;color:var(--text);}
   .grid2{display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-bottom:1.5rem;}
   .ih-kpis{grid-template-columns:repeat(5,1fr);}
-  .fin-kpis{grid-template-columns:repeat(4,1fr);}
+  .fin-kpis,.goal-kpis{grid-template-columns:repeat(4,1fr);}
   .ih-table tfoot td{font-weight:600;color:var(--text);border-top:1px solid var(--border);position:sticky;bottom:0;background:var(--surface);}
 
   footer{margin-top:2.5rem;padding-top:1.5rem;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--text3);gap:1rem;flex-wrap:wrap;}
@@ -286,22 +289,22 @@
     <div class="gb-wrap" id="gbWrap">
       <div class="gb-track"></div>
       <div class="gb-band" id="gbBand"></div>
+      <div class="gb-seg avail" id="gbAvail"></div>
+      <div class="gb-seg po" id="gbPo"></div>
       <div class="gb-goal" id="gbGoal"></div>
-      <div class="gb-actual" id="gbActual"></div>
       <div class="gb-tag" id="gbActualTag"></div>
     </div>
     <div class="gb-labels" id="gbLabels"></div>
     <div class="legend">
       <div class="legend-item"><div class="lg-box" style="background:rgba(62,201,122,0.22);border-left:2px solid rgba(62,201,122,0.7);border-right:2px solid rgba(62,201,122,0.7);"></div><span id="lgBand">Tolerance band (±10%)</span></div>
       <div class="legend-item"><div class="lg-box" style="background:var(--green);width:3px;"></div>Monthly goal (incl. safety buffer)</div>
-      <div class="legend-item"><div class="lg-dot" style="background:var(--green);"></div>Actual — inside band</div>
-      <div class="legend-item"><div class="lg-dot" style="background:var(--red);"></div>Actual — under band</div>
-      <div class="legend-item"><div class="lg-dot" style="background:var(--amber);"></div>Actual — over band</div>
+      <div class="legend-item"><div class="lg-box" style="background:rgba(91,156,246,0.9);"></div><span id="lgAvail">Available inventory</span></div>
+      <div class="legend-item"><div class="lg-box" style="background:rgba(180,140,242,0.9);"></div><span id="lgPo">Open POs (committed)</span></div>
     </div>
   </div>
 
   <!-- Metrics -->
-  <div class="metrics-grid" id="metricsRow"></div>
+  <div class="metrics-grid goal-kpis" id="metricsRow"></div>
 
   <!-- Weekly buy formula (live) -->
   <div class="card" style="margin-bottom:1.5rem;">
@@ -319,12 +322,13 @@
   <!-- Inventory vs goals — full year (historical) -->
   <div class="card" style="margin-bottom:1.5rem;">
     <div class="sec-hdr"><span class="sec-lbl">Inventory vs goals — 2027 full year</span><div class="sec-line"></div></div>
-    <div class="chart-wrap"><canvas id="goalChart" role="img" aria-label="2027 monthly inventory goal with tolerance band, and monthly average available inventory stacked with open purchase orders"></canvas></div>
+    <div class="chart-wrap"><canvas id="goalChart" role="img" aria-label="2027 monthly inventory goal with tolerance band and actual monthly average inventory"></canvas></div>
     <div class="legend">
       <div class="legend-item"><div class="lg-line" style="border-color:var(--green);"></div>Monthly goal (incl. safety buffer)</div>
       <div class="legend-item"><div class="lg-box" style="background:rgba(62,201,122,0.16);"></div><span id="lgBand2">Tolerance band (±10%)</span></div>
-      <div class="legend-item"><div class="lg-box" style="background:rgba(91,156,246,0.85);"></div>Available inventory</div>
-      <div class="legend-item"><div class="lg-box" style="background:rgba(180,140,242,0.8);"></div>Open POs (committed)</div>
+      <div class="legend-item"><div class="lg-box" style="background:rgba(91,156,246,0.75);"></div>Actual (avg of weekly values) — inside band</div>
+      <div class="legend-item"><div class="lg-box" style="background:rgba(224,86,86,0.8);"></div>Actual — under band</div>
+      <div class="legend-item"><div class="lg-box" style="background:rgba(245,166,35,0.8);"></div>Actual — over band</div>
       <div class="legend-item"><div class="lg-dash" style="border-color:var(--text3);"></div>Base goal (no buffer)</div>
     </div>
     <p class="note" id="histNote"></p>
@@ -534,7 +538,6 @@ function compute(){
   const base  = dailyCogs(curMonth,cogs)*7;        // weekly COGS burn
   const cap   = weekRev*capPct;                    // weekly cash cap
   const discretionary = Math.max(0, cap-forcedPO);
-  const dos   = curInv/fwdDailyCogs(curMonth,cogs);
 
   $('toleranceSub').textContent = `${MFULL[curMonth]} goal ${fd(goal)} → band ${fd(lo)} to ${fd(hi)} (±${fd(tol)})`;
   $('cashCapSub').textContent  = `= ${fd(cap)} per week at ${fd(weekRev)} weekly revenue`;
@@ -547,16 +550,23 @@ function compute(){
   else if(gap > tol){ raw=base+(gap-tol); buy=Math.min(raw,discretionary); mode= raw>discretionary?'cap':'buy'; }
   else { raw=base; buy=Math.min(base,discretionary); mode='replenish'; }
 
-  // Goal band bar: zoomed view from 50% to 150% of goal (widened if inventory falls outside)
-  const smin = Math.min(goal*0.5, curInv*0.95), smax = Math.max(goal*1.5, curInv*1.05);
+  // Goal band bar, from $0: available inventory with open committed POs stacked on top.
+  // The split comes from the latest SkuVault pull; if the number is typed over, open POs stay and available = the rest.
+  const lastW = weekly.length?weekly[weekly.length-1]:null;
+  const poAmt = Math.min(curInv, lastW&&lastW.openPo!=null?lastW.openPo:0), availAmt = Math.max(0, curInv-poAmt);
+  const smin = 0, smax = Math.max(goal*1.35, curInv*1.08);
   const P = v=>Math.max(0,Math.min(100,(v-smin)/(smax-smin)*100));
   const clr = curInv<lo?'var(--red)':curInv>hi?'var(--amber)':'var(--green)';
   $('gbMonth').textContent = MFULL[curMonth];
   $('gbBand').style.cssText = `left:${P(lo)}%;width:${P(hi)-P(lo)}%;`;
   $('gbGoal').style.left = `calc(${P(goal)}% - 1px)`;
-  $('gbActual').style.cssText = `left:${P(curInv)}%;background:${clr};`;
+  $('gbAvail').style.cssText = `left:0;width:${P(availAmt)}%;`;
+  $('gbAvail').classList.toggle('solo', poAmt<=0);
+  $('gbPo').style.cssText = `left:${P(availAmt)}%;width:${P(curInv)-P(availAmt)}%;display:${poAmt>0?'block':'none'};`;
   $('gbActualTag').style.cssText = `left:${P(curInv)}%;color:${clr};`;
-  $('gbActualTag').textContent = 'Actual '+fd(curInv);
+  $('gbActualTag').textContent = 'Cash tied up '+fd(curInv);
+  $('lgAvail').textContent = `Available inventory ${fd(availAmt)}`;
+  $('lgPo').textContent = `Open POs (committed) ${fd(poAmt)}`;
   $('gbLabels').innerHTML =
     `<span style="left:0;transform:none;color:var(--text3);">${fd(smin)}</span>`+`<span style="left:100%;transform:translateX(-100%);color:var(--text3);">${fd(smax)}</span>`+
     `<span style="left:${P(lo)}%;color:var(--red);">${fd(lo)} low</span>`+
@@ -566,7 +576,7 @@ function compute(){
   const spans=$('gbLabels').querySelectorAll('span');
   if(P(hi)-P(lo) < 22){ spans[2].style.top='0'; spans[3].style.top='15px'; spans[4].style.top='0'; $('gbLabels').style.height='32px'; }
   else { $('gbLabels').style.height='18px'; }
-  $('goalSummary').textContent = `Inv: ${fd(curInv)}  |  Goal: ${fd(goal)}  |  Gap: ${gap>=0?'+':''}${fd(gap)}`;
+  $('goalSummary').textContent = `Cash tied up: ${fd(curInv)}  |  Goal: ${fd(goal)}  |  Gap: ${gap>=0?'+':''}${fd(gap)}`;
 
   // Alert
   const ab=$('alertBox');
@@ -600,7 +610,6 @@ function compute(){
   const mets=[
     {label:'vs monthly goal', val:(gap>=0?'Under ':'Over ')+fd(Math.abs(gap)), sub:MFULL[curMonth]+' goal: '+fd(goal), cls:gap>tol?'red':gap<-tol?'amber':'green'},
     {label:'Buy this week', val:fd(buy), sub:{replenish:'Matches COGS burn',pause:'Paused — over goal',cap:'Capped by cash limit',buy:'Recovery + replenish'}[mode], cls:mode==='pause'?'red':mode==='cap'?'amber':'green'},
-    {label:'Days of supply', val:Math.round(dos)+'d', sub:'At goal: '+Math.round(goal/fwdDailyCogs(curMonth,cogs))+'d', cls:'blue'},
     {label:'Weekly COGS burn', val:fd(base), sub:fd(dailyCogs(curMonth,cogs))+'/day × 7', cls:'blue'},
     {label:'Cash cap (weekly)', val:fd(cap), sub:CAP_STOPS[parseInt($('cashCap').value)]+'% of '+fd(weekRev)+' rev', cls:'blue'},
   ];
@@ -613,26 +622,23 @@ function compute(){
   if(chartGoal) chartGoal.destroy();
   chartGoal=new Chart($('goalChart'),{
     data:{labels:MNAMES,datasets:[
-      // each line gets its own stack id so only the two bars stack on each other
-      {type:'line',label:'Band high',data:highs,stack:'hi',borderColor:'rgba(62,201,122,0.35)',borderWidth:1,pointRadius:0,fill:'+1',backgroundColor:'rgba(62,201,122,0.16)',tension:0.3,order:3},
-      {type:'line',label:'Band low',data:lows,stack:'lo',borderColor:'rgba(62,201,122,0.35)',borderWidth:1,pointRadius:0,fill:false,tension:0.3,order:3},
-      {type:'line',label:'Goal',data:goals,stack:'goal',borderColor:'#3ec97a',borderWidth:2.5,pointRadius:3,pointBackgroundColor:'#3ec97a',tension:0.3,order:2},
-      {type:'line',label:'Base goal (no buffer)',data:bases,stack:'base',borderColor:'#5a5f70',borderDash:[5,4],borderWidth:1.5,pointRadius:0,tension:0.3,order:2,hidden:buf===0},
-      {type:'bar',label:'Available inventory',data:act.avail,stack:'inv',backgroundColor:'rgba(91,156,246,0.85)',borderRadius:0,barPercentage:0.55,order:1},
-      {type:'bar',label:'Open POs',data:act.po,stack:'inv',backgroundColor:'rgba(180,140,242,0.8)',borderRadius:{topLeft:4,topRight:4},borderSkipped:'bottom',barPercentage:0.55,order:1}
+      {type:'line',label:'Band high',data:highs,borderColor:'rgba(62,201,122,0.35)',borderWidth:1,pointRadius:0,fill:'+1',backgroundColor:'rgba(62,201,122,0.16)',tension:0.3,order:3},
+      {type:'line',label:'Band low',data:lows,borderColor:'rgba(62,201,122,0.35)',borderWidth:1,pointRadius:0,fill:false,tension:0.3,order:3},
+      {type:'line',label:'Goal',data:goals,borderColor:'#3ec97a',borderWidth:2.5,pointRadius:3,pointBackgroundColor:'#3ec97a',tension:0.3,order:2},
+      {type:'line',label:'Base goal (no buffer)',data:bases,borderColor:'#5a5f70',borderDash:[5,4],borderWidth:1.5,pointRadius:0,tension:0.3,order:2,hidden:buf===0},
+      {type:'bar',label:'Actual (avg of weekly values)',data:act.avg,backgroundColor:act.avg.map((v,i)=>v==null?'transparent':(v<lows[i]?'rgba(224,86,86,0.8)':v>highs[i]?'rgba(245,166,35,0.8)':'rgba(91,156,246,0.75)')),borderRadius:4,barPercentage:0.55,order:1}
     ]},
     options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},
       plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>{
         if(c.raw==null) return null;
-        return ' '+c.dataset.label+': '+fd(c.raw); },
-        footer:it=>{ const i=it[0].dataIndex, v=act.avg[i]; if(v==null) return '';
-          const n=act.count[i], where=v<lows[i]?`under the band by ${fd(lows[i]-v)}`:v>highs[i]?`over the band by ${fd(v-highs[i])}`:'inside the band';
-          return `Cash tied up: ${fd(v)}, ${where}\n(avg of ${n} weekly value${n>1?'s':''})`; }}}},
-      scales:{x:{...xaxis,stacked:true},y:{...axis,stacked:true,ticks:{...axis.ticks,callback:v=>'$'+(v/1e6).toFixed(1)+'M'}}}}
+        let s=' '+c.dataset.label+': '+fd(c.raw);
+        if(c.dataset.type==='bar'){ const n=act.count[c.dataIndex]; s+=` (${n} weekly value${n>1?'s':''})`; }
+        return s; }}}},
+      scales:{x:xaxis,y:{...axis,ticks:{...axis.ticks,callback:v=>'$'+(v/1e6).toFixed(1)+'M'}}}}
   });
   const monthsWith=act.count.filter(c=>c>0).length;
   $('histNote').innerHTML = monthsWith
-    ? `Each bar is the month's average of the weekly SkuVault values (${monthsWith} month${monthsWith>1?'s':''} so far): available inventory (blue) with open committed POs (purple) stacked on top. The top of the bar is cash tied up; compare it with the green goal band.`
+    ? `Actual bars are the average of the weekly cash-tied-up values in each month (${monthsWith} month${monthsWith>1?'s':''} so far). Bar color: blue = inside the band, red = under, amber = over.`
     : `No 2027 inventory values yet. The weekly SkuVault job adds one value every Monday, and each month's bar shows the average of its 4–5 weekly values.`;
 
   // ── COGS by brand ──
