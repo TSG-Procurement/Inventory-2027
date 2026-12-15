@@ -149,6 +149,8 @@
   .ih-tip{position:fixed;pointer-events:none;background:var(--surface2);border:1px solid var(--border2);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.4);padding:6px 10px;font-size:12px;z-index:20;white-space:nowrap;color:var(--text);}
   .grid2{display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-bottom:1.5rem;}
   .ih-kpis{grid-template-columns:repeat(5,1fr);}
+  .fin-kpis{grid-template-columns:repeat(4,1fr);}
+  .ih-table tfoot td{font-weight:600;color:var(--text);border-top:1px solid var(--border);position:sticky;bottom:0;background:var(--surface);}
 
   footer{margin-top:2.5rem;padding-top:1.5rem;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--text3);gap:1rem;flex-wrap:wrap;}
   @media (max-width:900px){.strat-grid,.metrics-grid{grid-template-columns:1fr 1fr;}.config-grid,.two-col,.grid2{grid-template-columns:1fr;}}
@@ -179,6 +181,7 @@
 <nav class="tabs" role="tablist" aria-label="Dashboard sections">
   <button class="tab" role="tab" id="tab-goals" aria-controls="pane-goals" aria-selected="true">Goals &amp; Buying</button>
   <button class="tab" role="tab" id="tab-health" aria-controls="pane-health" aria-selected="false">Inventory Health</button>
+  <button class="tab" role="tab" id="tab-finance" aria-controls="pane-finance" aria-selected="false">Finance Prev Week Orders</button>
 </nav>
 
 <div class="page">
@@ -219,7 +222,7 @@
           <div class="field-hint">Set to today's date automatically each time the page opens.</div>
         </div>
         <div class="field">
-          <label>Current inventory value (at cost $)</label>
+          <label>Cash tied up — available inventory + open POs ($ at cost)</label>
           <input type="number" id="curInv" step="10000">
           <div class="field-hint" id="curInvHint"></div>
         </div>
@@ -306,16 +309,22 @@
     <div class="formula-box" id="formulaBox"></div>
   </div>
 
+  <!-- Open purchase orders -->
+  <div class="card" style="margin-bottom:1.5rem;" id="poCard" hidden>
+    <div class="sec-hdr"><span class="sec-lbl">Open purchase orders — counted as cash tied up</span><div class="sec-line"></div></div>
+    <p class="note" style="margin:0 0 10px;" id="poNote"></p>
+    <div class="tablebox mid"><table class="ih-table" id="poTable"><thead><tr><th class="l">PO</th><th class="l">Supplier</th><th class="l">Status</th><th class="l">Sent</th><th>Created</th><th>Arrival due</th><th>Lines</th><th>Open units</th><th>Open value</th></tr></thead><tbody></tbody></table></div>
+  </div>
+
   <!-- Inventory vs goals — full year (historical) -->
   <div class="card" style="margin-bottom:1.5rem;">
     <div class="sec-hdr"><span class="sec-lbl">Inventory vs goals — 2027 full year</span><div class="sec-line"></div></div>
-    <div class="chart-wrap"><canvas id="goalChart" role="img" aria-label="2027 monthly inventory goal with tolerance band and actual monthly average inventory"></canvas></div>
+    <div class="chart-wrap"><canvas id="goalChart" role="img" aria-label="2027 monthly inventory goal with tolerance band, and monthly average available inventory stacked with open purchase orders"></canvas></div>
     <div class="legend">
       <div class="legend-item"><div class="lg-line" style="border-color:var(--green);"></div>Monthly goal (incl. safety buffer)</div>
       <div class="legend-item"><div class="lg-box" style="background:rgba(62,201,122,0.16);"></div><span id="lgBand2">Tolerance band (±10%)</span></div>
-      <div class="legend-item"><div class="lg-box" style="background:rgba(91,156,246,0.75);"></div>Actual (avg of weekly values) — inside band</div>
-      <div class="legend-item"><div class="lg-box" style="background:rgba(224,86,86,0.8);"></div>Actual — under band</div>
-      <div class="legend-item"><div class="lg-box" style="background:rgba(245,166,35,0.8);"></div>Actual — over band</div>
+      <div class="legend-item"><div class="lg-box" style="background:rgba(91,156,246,0.85);"></div>Available inventory</div>
+      <div class="legend-item"><div class="lg-box" style="background:rgba(180,140,242,0.8);"></div>Open POs (committed)</div>
       <div class="legend-item"><div class="lg-dash" style="border-color:var(--text3);"></div>Base goal (no buffer)</div>
     </div>
     <p class="note" id="histNote"></p>
@@ -412,6 +421,39 @@
   <div class="ih-tip" id="ihTip" hidden></div>
 </section>
 
+<section class="pane" id="pane-finance" role="tabpanel" aria-labelledby="tab-finance" hidden>
+  <p class="ih-takeaway" id="finTakeaway">No finance data yet. It appears after the next weekly SkuVault pull.</p>
+
+  <div class="metrics-grid fin-kpis">
+    <div class="metric"><div class="metric-label">Total ordered</div><div class="metric-value" id="finTotal">—</div><div class="metric-sub" id="finTotalS"></div></div>
+    <div class="metric"><div class="metric-label">Inventory</div><div class="metric-value" id="finInv">—</div><div class="metric-sub" id="finInvS"></div></div>
+    <div class="metric"><div class="metric-label">3PL (drop-ship)</div><div class="metric-value" id="finTpl">—</div><div class="metric-sub" id="finTplS"></div></div>
+    <div class="metric"><div class="metric-label">Purchase orders</div><div class="metric-value" id="finPos">—</div><div class="metric-sub" id="finPosS"></div></div>
+  </div>
+
+  <div class="card" style="margin-bottom:1.5rem;">
+    <div class="sec-hdr"><span class="sec-lbl">1 · Inventory vs 3PL</span><div class="sec-line"></div></div>
+    <div class="tablebox"><table class="ih-table" id="finSplitTable"><thead><tr><th class="l">Type</th><th>Cost</th><th>Share</th></tr></thead><tbody></tbody><tfoot></tfoot></table></div>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <div class="sec-hdr"><span class="sec-lbl">2 · By supplier</span><div class="sec-line"></div></div>
+      <div class="tablebox tall"><table class="ih-table" id="finSupTable"><thead><tr><th class="l">Supplier</th><th>Inventory</th><th>3PL</th><th>Total</th></tr></thead><tbody></tbody><tfoot></tfoot></table></div>
+    </div>
+    <div class="card">
+      <div class="sec-hdr"><span class="sec-lbl">3 · By product type</span><div class="sec-line"></div></div>
+      <div class="tablebox tall"><table class="ih-table" id="finTypeTable"><thead><tr><th class="l">Product type</th><th>Inventory</th><th>3PL</th><th>Total</th></tr></thead><tbody></tbody><tfoot></tfoot></table></div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:1.5rem;">
+    <div class="sec-hdr"><span class="sec-lbl">Purchase orders in the week</span><div class="sec-line"></div></div>
+    <div class="tablebox mid"><table class="ih-table" id="finPoTable"><thead><tr><th class="l">PO</th><th class="l">Supplier</th><th>Created</th><th class="l">Status</th><th>Inventory</th><th>3PL</th><th>Total</th></tr></thead><tbody></tbody><tfoot></tfoot></table></div>
+    <p class="note" id="finNote"></p>
+  </div>
+</section>
+
   <footer>
     <div>True Spec Golf + Fairway Jockey · 2027 Inventory Planner &amp; Health · Internal operations tool</div>
     <div id="footerStats"></div>
@@ -435,7 +477,7 @@ const PLAN_YEAR = 2027;
 const CAP_STOPS = [20,30,40,50,60,63.5,70,80,90,100];
 const BUF_STOPS = [-20,-10,0,10,15,20,30,40,50,60,70];
 const DATA_FILE = 'inventory-values.csv';          // weekly history, written by the SkuVault job
-const AGING_FILE = 'data/aging.csv', AGING_META = 'data/aging-meta.json';
+const AGING_FILE = 'data/aging.csv', AGING_META = 'data/aging-meta.json', PO_FILE = 'data/open-pos.csv', FIN_FILE = 'data/finance-week.json';
 
 const sales = i => TSG[i]+FJ[i];
 let ihTrend = null;
@@ -460,10 +502,14 @@ function dailyCogs(m, cogs){ return sales(m)*cogs/MDAYS[m]; }
 function fwdDailyCogs(m, cogs){ return cogs*(sales(m+1)+(MONTHS_COVER-1)*sales(m+2)) / (MDAYS[m+1]+(MONTHS_COVER-1)*MDAYS[m+2]); }
 
 function monthlyActuals(){
-  const out=Array(12).fill(null), cnt=Array(12).fill(0), sum=Array(12).fill(0);
-  weekly.forEach(w=>{ if(w.date.getFullYear()===PLAN_YEAR){ const m=w.date.getMonth(); sum[m]+=w.value; cnt[m]++; } });
-  for(let m=0;m<12;m++) if(cnt[m]) out[m]=sum[m]/cnt[m];
-  return {avg:out,count:cnt};
+  // Monthly averages of the weekly values. Older rows without the split count fully as available.
+  const out=Array(12).fill(null), avail=Array(12).fill(null), po=Array(12).fill(null), cnt=Array(12).fill(0);
+  const sum=Array(12).fill(0), sA=Array(12).fill(0), sP=Array(12).fill(0);
+  weekly.forEach(w=>{ if(w.date.getFullYear()===PLAN_YEAR){ const m=w.date.getMonth();
+    const p=w.openPo!=null?w.openPo:0, a=w.available!=null?w.available:w.value-p;
+    sum[m]+=w.value; sA[m]+=a; sP[m]+=p; cnt[m]++; } });
+  for(let m=0;m<12;m++) if(cnt[m]){ out[m]=sum[m]/cnt[m]; avail[m]=sA[m]/cnt[m]; po[m]=sP[m]/cnt[m]; }
+  return {avg:out,avail,po,count:cnt};
 }
 
 let chartGoal=null, chartCOGS=null;
@@ -567,23 +613,26 @@ function compute(){
   if(chartGoal) chartGoal.destroy();
   chartGoal=new Chart($('goalChart'),{
     data:{labels:MNAMES,datasets:[
-      {type:'line',label:'Band high',data:highs,borderColor:'rgba(62,201,122,0.35)',borderWidth:1,pointRadius:0,fill:'+1',backgroundColor:'rgba(62,201,122,0.16)',tension:0.3,order:3},
-      {type:'line',label:'Band low',data:lows,borderColor:'rgba(62,201,122,0.35)',borderWidth:1,pointRadius:0,fill:false,tension:0.3,order:3},
-      {type:'line',label:'Goal',data:goals,borderColor:'#3ec97a',borderWidth:2.5,pointRadius:3,pointBackgroundColor:'#3ec97a',tension:0.3,order:2},
-      {type:'line',label:'Base goal (no buffer)',data:bases,borderColor:'#5a5f70',borderDash:[5,4],borderWidth:1.5,pointRadius:0,tension:0.3,order:2,hidden:buf===0},
-      {type:'bar',label:'Actual (avg of weekly values)',data:act.avg,backgroundColor:act.avg.map((v,i)=>v==null?'transparent':(v<lows[i]?'rgba(224,86,86,0.8)':v>highs[i]?'rgba(245,166,35,0.8)':'rgba(91,156,246,0.75)')),borderRadius:4,barPercentage:0.55,order:1}
+      // each line gets its own stack id so only the two bars stack on each other
+      {type:'line',label:'Band high',data:highs,stack:'hi',borderColor:'rgba(62,201,122,0.35)',borderWidth:1,pointRadius:0,fill:'+1',backgroundColor:'rgba(62,201,122,0.16)',tension:0.3,order:3},
+      {type:'line',label:'Band low',data:lows,stack:'lo',borderColor:'rgba(62,201,122,0.35)',borderWidth:1,pointRadius:0,fill:false,tension:0.3,order:3},
+      {type:'line',label:'Goal',data:goals,stack:'goal',borderColor:'#3ec97a',borderWidth:2.5,pointRadius:3,pointBackgroundColor:'#3ec97a',tension:0.3,order:2},
+      {type:'line',label:'Base goal (no buffer)',data:bases,stack:'base',borderColor:'#5a5f70',borderDash:[5,4],borderWidth:1.5,pointRadius:0,tension:0.3,order:2,hidden:buf===0},
+      {type:'bar',label:'Available inventory',data:act.avail,stack:'inv',backgroundColor:'rgba(91,156,246,0.85)',borderRadius:0,barPercentage:0.55,order:1},
+      {type:'bar',label:'Open POs',data:act.po,stack:'inv',backgroundColor:'rgba(180,140,242,0.8)',borderRadius:{topLeft:4,topRight:4},borderSkipped:'bottom',barPercentage:0.55,order:1}
     ]},
     options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},
       plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>{
         if(c.raw==null) return null;
-        let s=' '+c.dataset.label+': '+fd(c.raw);
-        if(c.dataset.type==='bar'){ const n=act.count[c.dataIndex]; s+=` (${n} weekly value${n>1?'s':''})`; }
-        return s; }}}},
-      scales:{x:xaxis,y:{...axis,ticks:{...axis.ticks,callback:v=>'$'+(v/1e6).toFixed(1)+'M'}}}}
+        return ' '+c.dataset.label+': '+fd(c.raw); },
+        footer:it=>{ const i=it[0].dataIndex, v=act.avg[i]; if(v==null) return '';
+          const n=act.count[i], where=v<lows[i]?`under the band by ${fd(lows[i]-v)}`:v>highs[i]?`over the band by ${fd(v-highs[i])}`:'inside the band';
+          return `Cash tied up: ${fd(v)}, ${where}\n(avg of ${n} weekly value${n>1?'s':''})`; }}}},
+      scales:{x:{...xaxis,stacked:true},y:{...axis,stacked:true,ticks:{...axis.ticks,callback:v=>'$'+(v/1e6).toFixed(1)+'M'}}}}
   });
   const monthsWith=act.count.filter(c=>c>0).length;
   $('histNote').innerHTML = monthsWith
-    ? `Actual bars are the average of the weekly SkuVault inventory values in each month (${monthsWith} month${monthsWith>1?'s':''} so far). Bar color: blue = inside the band, red = under, amber = over.`
+    ? `Each bar is the month's average of the weekly SkuVault values (${monthsWith} month${monthsWith>1?'s':''} so far): available inventory (blue) with open committed POs (purple) stacked on top. The top of the bar is cash tied up; compare it with the green goal band.`
     : `No 2027 inventory values yet. The weekly SkuVault job adds one value every Monday, and each month's bar shows the average of its 4–5 weekly values.`;
 
   // ── COGS by brand ──
@@ -621,7 +670,9 @@ function setInvFromUploads(){
   const last=weekly.length?weekly[weekly.length-1]:null;
   if(last){
     if(!$('curInv').dataset.touched) $('curInv').value=Math.round(last.value);
-    $('curInvHint').textContent=`Latest SkuVault value: ${fd(last.value)} on ${isoLocal(last.date)}. Type over it to test a different number.`;
+    $('curInvHint').textContent = last.available!=null && last.openPo!=null
+      ? `SkuVault ${isoLocal(last.date)}: ${fd(last.available)} available inventory + ${fd(last.openPo)} open POs. Type over it to test a different number.`
+      : `Latest SkuVault value: ${fd(last.value)} on ${isoLocal(last.date)}. Type over it to test a different number.`;
   } else {
     if(!$('curInv').value) $('curInv').value=2800000;
     $('curInvHint').textContent=`No SkuVault values yet — type the latest value.`;
@@ -647,12 +698,13 @@ setDefaultsForDate(); setInvFromUploads(); compute();
 
 // ── Tabs ──
 function showTab(name){
-  ['goals','health'].forEach(n=>{ const on=n===name; $('tab-'+n).setAttribute('aria-selected',on); $('pane-'+n).hidden=!on; });
+  ['goals','health','finance'].forEach(n=>{ const on=n===name; $('tab-'+n).setAttribute('aria-selected',on); $('pane-'+n).hidden=!on; });
   if(location.hash!=='#'+name) history.replaceState(null,'','#'+name);
   if(name==='health' && ihTrend) ihTrend.resize();
 }
-['goals','health'].forEach(n=>$('tab-'+n).addEventListener('click',()=>showTab(n)));
+['goals','health','finance'].forEach(n=>$('tab-'+n).addEventListener('click',()=>showTab(n)));
 if(location.hash==='#health') showTab('health');
+if(location.hash==='#finance') showTab('finance');
 
 // ── Data loading ──
 function parseCSV(text){
@@ -667,7 +719,7 @@ function parseCSV(text){
 const num=v=>{ const x=parseFloat(String(v??'').replace(/[$,"\s]/g,'')); return isNaN(x)?null:x; };
 const get=(url)=>fetch(url+'?v='+Date.now()).then(r=>r.ok?r.text():'').catch(()=>'');
 
-Promise.all([get(DATA_FILE), get(AGING_FILE), get(AGING_META)]).then(([vals, aging, metaTxt])=>{
+Promise.all([get(DATA_FILE), get(AGING_FILE), get(AGING_META), get(PO_FILE), get(FIN_FILE)]).then(([vals, aging, metaTxt, poTxt, finTxt])=>{
   // weekly values (header-aware; old files with just date,inventory_value still work)
   const t=parseCSV(vals);
   if(t.length>1){
@@ -675,7 +727,8 @@ Promise.all([get(DATA_FILE), get(AGING_FILE), get(AGING_META)]).then(([vals, agi
     const iv=ix('inventory_value')>=0?ix('inventory_value'):1;
     weekly=t.slice(1).filter(r=>/^\d{4}-\d{2}-\d{2}$/.test((r[0]||'').trim())).map(r=>{
       const [y,m,d]=r[0].trim().split('-').map(Number);
-      return {date:new Date(y,m-1,d), value:num(r[iv]), total:num(r[ix('total_value')]), healthy:num(r[ix('healthy_value')]), unhealthy:num(r[ix('unhealthy_value')])};
+      return {date:new Date(y,m-1,d), value:num(r[iv]), total:num(r[ix('total_value')]), healthy:num(r[ix('healthy_value')]), unhealthy:num(r[ix('unhealthy_value')]),
+        available:ix('available_value')>=0?num(r[ix('available_value')]):null, openPo:ix('open_po_value')>=0?num(r[ix('open_po_value')]):null};
     }).filter(w=>w.value!=null).sort((a,b)=>a.date-b.date);
   }
   setInvFromUploads(); compute();
@@ -684,12 +737,41 @@ Promise.all([get(DATA_FILE), get(AGING_FILE), get(AGING_META)]).then(([vals, agi
   const rows=aging?rowsFromAgingCSV(aging):[];
   if(rows.length) renderHealth(rows);
   renderTrend();
+  renderPOs(poTxt);
+  try{ if(finTxt) renderFinance(JSON.parse(finTxt)); }catch(e){ console.error(e); }
   const last=weekly.length?weekly[weekly.length-1]:null;
   $('dataStatus').innerHTML = meta.asOf
-    ? `SkuVault data as of <b>${meta.asOf}</b>`+(meta.updatedAt?` · pulled ${new Date(meta.updatedAt).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}`:'')+(meta.source?` · ${meta.source}`:'')+(last?` · goal-tracking value ${fd(last.value)}`:'')
+    ? `SkuVault data as of <b>${meta.asOf}</b>`+(meta.updatedAt?` · pulled ${new Date(meta.updatedAt).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}`:'')+(meta.source?` · ${meta.source}`:'')+(last?` · cash tied up ${fd(last.value)}`+(last.openPo!=null?` (${fd(last.available)} inventory + ${fd(last.openPo)} open POs)`:''):'')
     : (last?`Latest inventory value: <b>${fd(last.value)}</b> on ${isoLocal(last.date)}. Inventory Health data has not been pulled yet.`:`No SkuVault data yet. The weekly job fills this in every Monday.`);
   if(!rows.length) $('ihTakeaway').textContent='No Inventory Health data yet. It appears after the first weekly SkuVault pull.';
 });
+
+// ── Finance: POs created in the previous Sunday–Saturday week (data/finance-week.json) ──
+const longDay=iso=>{ const [y,m,d]=iso.split('-').map(Number); return new Date(y,m-1,d).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric'}); };
+function renderFinance(f){
+  if(!f||!f.weekStart) return;
+  const pct=x=>f.total?(x/f.total*100).toFixed(1)+'%':'—';
+  $('finTakeaway').innerHTML=`Purchase orders created <b>${longDay(f.weekStart)} – ${longDay(f.weekEnd)}</b>: <b>${money2(f.total)}</b> on ${fInt(f.poCount)} POs. `+
+    `All three breakdowns below total the same amount.`;
+  $('finTotal').textContent=money(f.total); $('finTotalS').textContent=money2(f.total);
+  $('finInv').textContent=money(f.inventory); $('finInvS').textContent=pct(f.inventory)+' of total';
+  $('finTpl').textContent=money(f.tpl); $('finTplS').textContent=pct(f.tpl)+' of total';
+  $('finPos').textContent=fInt(f.poCount); $('finPosS').textContent=fInt(f.suppliers.length)+' suppliers';
+  const body=(id,rows,mk)=>$(id).querySelector('tbody').replaceChildren(...rows.map(r=>{ const tr=document.createElement('tr'); mk(tr,r); return tr; }));
+  const foot=(id,cells)=>{ const tr=document.createElement('tr'); cells.forEach(([t,c])=>cell(tr,t,c)); $(id).querySelector('tfoot').replaceChildren(tr); };
+  body('finSplitTable',[{n:'Inventory (ships to our warehouse)',v:f.inventory},{n:'3PL (ships direct to customer)',v:f.tpl}],(tr,r)=>{ cell(tr,r.n,'txt'); cell(tr,money2(r.v)); cell(tr,pct(r.v)); });
+  foot('finSplitTable',[['Total','txt'],[money2(f.total)],[f.total?'100.0%':'—']]);
+  const three=(tr,r)=>{ cell(tr,r.name,'txt'); cell(tr,money2(r.inventory)); cell(tr,money2(r.tpl)); cell(tr,money2(r.total)); };
+  body('finSupTable',f.suppliers,three); foot('finSupTable',[['Total','txt'],[money2(f.inventory)],[money2(f.tpl)],[money2(f.total)]]);
+  body('finTypeTable',f.types,three); foot('finTypeTable',[['Total','txt'],[money2(f.inventory)],[money2(f.tpl)],[money2(f.total)]]);
+  const nice={NoneReceived:'None received',PartiallyReceived:'Partially received',Completed:'Received'};
+  body('finPoTable',f.pos,(tr,r)=>{ cell(tr,r.po,'sku'); cell(tr,r.supplier,'txt'); cell(tr,r.created); cell(tr,nice[r.status]||r.status,'txt');
+    cell(tr,money2(r.inventory)); cell(tr,money2(r.tpl)); cell(tr,money2(r.total)); });
+  foot('finPoTable',[[fInt(f.poCount)+' POs','txt'],['','txt'],[''],['','txt'],[money2(f.inventory)],[money2(f.tpl)],[money2(f.total)]]);
+  const ex=(f.excluded||[]).map(x=>`${x.reason}: ${fInt(x.pos)} PO${x.pos===1?'':'s'}, ${money2(x.total)}`).join(' · ');
+  $('finNote').textContent=`Cost = ordered quantity × PO cost, for every PO created in the week (received or not). 3PL = quantity ordered to 3PL. `+
+    `Weeks run Sunday–Saturday; the job runs Monday morning. `+(ex?`Left out: ${ex}.`:'')+` As of ${f.asOf}.`;
+}
 
 // ── Inventory Health (FIFO aging rows produced by scripts/pull_skuvault.py) ──
 const BK=[
@@ -781,6 +863,20 @@ function drawSku(){
     cell(tr,x.sku,'sku'); cell(tr,x.supplier,'txt'); cell(tr,x.classification,'txt'); cell(tr,fInt(x.qty_available)); cell(tr,money2(x.total_value));
     BK.forEach((b,i)=>{ const u=x['units_'+b.k]; cell(tr,u?fInt(u):'·',u?hc[i]:''); });
     cell(tr,x.avg_unit_age_days===''?'n/a':fInt(x.avg_unit_age_days)); return tr; }));
+}
+function renderPOs(txt){
+  const t=parseCSV(txt||''); if(t.length<2) return;
+  const h=t[0].map(x=>x.trim()), ix=k=>h.indexOf(k);
+  const rows=t.slice(1).map(r=>({po:r[ix('po_number')],sup:r[ix('supplier')],st:r[ix('status')],sent:r[ix('sent_status')],cr:r[ix('created')],due:r[ix('arrival_due')],
+    lines:+r[ix('lines')],units:+r[ix('open_units')],val:+r[ix('open_value')]})).sort((a,b)=>b.val-a.val);
+  const tot=rows.reduce((a,r)=>a+r.val,0), unsent=rows.filter(r=>/notsent/i.test(r.sent)).reduce((a,r)=>a+r.val,0);
+  const nice={NoneReceived:'None received',PartiallyReceived:'Partially received',NotSent:'Not sent',NeedToResend:'Need to resend',Sent:'Sent'};
+  $('poCard').hidden=false;
+  $('poNote').textContent=`${fInt(rows.length)} open POs worth ${money(tot)}: units ordered but not yet received to the warehouse × PO cost (3PL/drop-ship quantities excluded). Committed orders only: PREBOOK2 placeholders and POs marked "Not sent" are left out. `+
+    (unsent?`${money(unsent)} of it is on POs marked "Not sent". `:'')+`Largest first.`;
+  $('poTable').querySelector('tbody').replaceChildren(...rows.map(r=>{ const tr=document.createElement('tr');
+    cell(tr,r.po,'sku'); cell(tr,r.sup,'txt'); cell(tr,nice[r.st]||r.st,'txt'); cell(tr,nice[r.sent]||r.sent,'txt');
+    cell(tr,r.cr); cell(tr,r.due); cell(tr,fInt(r.lines)); cell(tr,fInt(r.units)); cell(tr,money(r.val)); return tr; }));
 }
 function renderTrend(){
   const pts=weekly.filter(w=>w.healthy!=null&&w.unhealthy!=null);
