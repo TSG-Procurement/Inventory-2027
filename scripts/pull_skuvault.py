@@ -10,10 +10,15 @@ What it does (replaces the manual Product Details export + Receiving History rep
      skips rows with no quantity, rows whose classification contains "DEMO", duplicate SKUs, and
      the excluded SKUs (SSTPURE, anything containing current / stock / retro);
      units with no receipt on record count as 366+.
-  4. Writes:
+  4. Open purchase orders: units ordered but not yet received to the warehouse × PO cost.
+  5. Writes:
        data/aging.csv          - one row per SKU in stock (feeds the Inventory Health tab)
        data/aging-meta.json    - as-of date and run stats
-       inventory-values.csv    - one row per week (feeds the Goals tab). Re-running on the same
+       data/open-pos.csv       - open purchase orders, one row per PO
+       data/finance-week.json  - POs created the previous Sunday-Saturday, by inventory/3PL,
+                                 supplier and product type (Finance tab + weekly email)
+       inventory-values.csv    - one row per week (feeds the Goals tab): cash tied up =
+                                 available inventory value + open PO value. Re-running on the same
                                  day replaces that day's row.
 
 Runs two ways:
@@ -45,6 +50,21 @@ EXCLUDE_SKU_PATTERN = r"^SSTPURE$|current|stock|retro"
 # Set to a warehouse code such as "TSGAZHQ2" to value only that warehouse's on-hand units instead.
 GOAL_WAREHOUSE = None
 
+# Open purchase orders are added to the goal-tracking value ("cash tied up"): money already
+# committed on POs counts as spent whatever the NET terms. Open units per line =
+# ordered − ordered to 3PL − received to warehouse (3PL lines ship straight to customers).
+OPEN_PO_STATUSES = {"NoneReceived", "PartiallyReceived"}
+INCLUDE_UNSENT_POS = False      # True = also count POs whose sent status is "NotSent"
+# PO numbers matching this are placeholders for future production runs (no contract
+# obligation, may be cancelled) and are left out of cash tied up. Case-insensitive.
+EXCLUDE_PO_PATTERN = r"PREBOOK[\s_-]*2"
+
+# Finance "previous week orders" (Finance tab + weekly email): every PO created Sunday-Saturday of
+# the week before the run, at ordered quantity × PO cost, split into inventory vs 3PL (drop-ship).
+# Left out: cancelled POs, PREBOOK2 placeholders (EXCLUDE_PO_PATTERN), and POs marked "Not sent"
+# that have nothing received yet (completed POs that were never "sent" in SkuVault still count).
+FINANCE_EXCLUDE_STATUSES = {"Cancelled"}
+
 # Suppliers left out of the goal-tracking value only. Empty: Miura and McLaren stock in this
 # SkuVault account belongs to True Spec Golf (service inventory lives in a separate account).
 GOAL_EXCLUDE_SUPPLIERS = set()
@@ -64,8 +84,9 @@ COLS = ["sku", "supplier", "classification", "qty_available", "unit_cost", "tota
         *[f"units_{b}" for b in BUCKETS], *[f"value_{b}" for b in BUCKETS],
         "oldest_unit_age_days", "avg_unit_age_days", "days_since_last_receipt",
         "units_without_receipt_history", "aged_value_91_plus"]
-VALUE_COLS = ["date", "inventory_value", "total_value", "healthy_value", "unhealthy_value",
-              "value_366_plus", "skus_in_stock"]
+VALUE_COLS = ["date", "inventory_value", "available_value", "open_po_value", "total_value", "healthy_value",
+              "unhealthy_value", "value_366_plus", "skus_in_stock", "open_pos"]
+PO_COLS = ["po_number", "supplier", "status", "sent_status", "created", "arrival_due", "lines", "open_units", "open_value"]
 
 
 def log(msg):
@@ -164,6 +185,35 @@ def api_warehouse_onhand(tok, code):
         page += 1
 
 
+def api_open_po_lines(tok, status=None, modified_after=None):
+    """Line items of every PO that isn't completed (SkuVault's default), with product detail.
+    status="Completed" + modified_after (UTC ISO) fetches recently completed POs instead."""
+    out, page = [], 0
+    extra = {}
+    if status:
+        extra["Status"] = status
+    if modified_after:
+        extra["ModifiedAfterDateTimeUtc"] = modified_after
+    while True:
+        r = post("purchaseorders/getPOs", {**tok, **extra, "IncludeProducts": True, "PageNumber": page})
+        pos = r.get("PurchaseOrders") or []
+        log(f"  purchase orders page {page}: {len(pos)}")
+        for po in pos:
+            for li in po.get("LineItems") or []:
+                out.append({"po": po.get("PoNumber") or "", "status": po.get("Status") or "",
+                            "sent": po.get("SentStatus") or "", "supplier": po.get("SupplierName") or "",
+                            "created": _iso(utc_to_local_day(po.get("CreatedDate"))), "due": str(po.get("ArrivalDueDate") or "")[:10],
+                            "sku": li.get("SKU") or "", "qty": li.get("Quantity"), "qty3pl": li.get("QuantityTo3PL"),
+                            "received": li.get("ReceivedQuantity"), "cost": li.get("Cost"), "class": ""})
+        if len(pos) < 10000:
+            return out
+        page += 1
+
+
+def _iso(d):
+    return d.isoformat() if d else ""
+
+
 def utc_to_local_day(s):
     """'2026-12-07T16:56:18.257Z' (UTC) -> date in warehouse local time."""
     s = str(s or "").strip()
@@ -220,6 +270,120 @@ def file_warehouse_onhand(path, code):
     if i < 0 or j < 0:
         raise SystemExit(f"{path} needs SKU and {code} columns.")
     return {r[i].strip(): to_num(r[j]) or 0 for r in rows[1:] if len(r) > max(i, j)}
+
+
+def file_open_po_lines(path):
+    """SkuVault PO Details export -> the same line dicts as the API."""
+    rows = _read_csv(path)
+    h = rows[0]
+    c = {k: _col(h, n) for k, n in {
+        "po": ["po"], "status": ["postatus"], "sent": ["posentstatus"], "supplier": ["supplier"],
+        "created": ["datetimecreated"], "due": ["arrivalduedate"], "sku": ["sku"], "cost": ["itemcost"],
+        "qty": ["orderedquantity"], "qty3pl": ["orderedquantityto3pl"], "received": ["quantityreceivedtowarehouse"],
+        "class": ["classification"]}.items()}
+    miss = [k for k in ("po", "status", "sku", "cost", "qty", "received") if c[k] < 0]
+    if miss:
+        raise SystemExit(f"{path} is missing columns for {miss}. Found: {h}")
+    g = lambda r, k: r[c[k]] if 0 <= c[k] < len(r) else ""
+    out = []
+    for r in rows[1:]:
+        d = {k: g(r, k) for k in c}
+        for k in ("created", "due"):
+            day = _parse_local_day(d[k])
+            d[k] = day.isoformat() if day else ""
+        out.append(d)
+    return out
+
+
+def summarize_open_pos(lines):
+    """-> (open PO dollars, per-PO summary rows). Uses the same SKU exclusions as the rest."""
+    sku_re = re.compile(EXCLUDE_SKU_PATTERN, re.I) if EXCLUDE_SKU_PATTERN else None
+    po_re = re.compile(EXCLUDE_PO_PATTERN, re.I) if EXCLUDE_PO_PATTERN else None
+    pos = {}
+    for li in lines:
+        if li["status"] not in OPEN_PO_STATUSES:
+            continue
+        if not INCLUDE_UNSENT_POS and str(li["sent"]).lower() == "notsent":
+            continue
+        if po_re and po_re.search(str(li["po"] or "")):
+            continue
+        sku = str(li["sku"] or "").strip()
+        if not sku or (sku_re and sku_re.search(sku)):
+            continue
+        open_units = (to_num(li["qty"]) or 0) - (to_num(li["qty3pl"]) or 0) - (to_num(li["received"]) or 0)
+        if open_units <= 0:
+            continue
+        v = open_units * (to_num(li["cost"]) or 0)
+        p = pos.setdefault(li["po"], {"po_number": li["po"], "supplier": li["supplier"], "status": li["status"],
+                                      "sent_status": li["sent"], "created": li["created"], "arrival_due": li["due"],
+                                      "lines": 0, "open_units": 0.0, "open_value": 0.0})
+        p["lines"] += 1
+        p["open_units"] += open_units
+        p["open_value"] += v
+    rows = sorted(pos.values(), key=lambda x: -x["open_value"])
+    for r in rows:
+        r["open_value"] = r2(r["open_value"])
+    return sum(r["open_value"] for r in rows), rows
+
+
+def finance_week(as_of):
+    """The Sunday-Saturday week before the run: run on Mon Feb 15 2027 -> Feb 7-13."""
+    end = as_of - timedelta(days=((as_of.weekday() - 5) % 7) or 7)
+    return end - timedelta(days=6), end
+
+
+def summarize_finance_week(lines, products, start, end):
+    """POs created start..end (warehouse-local days) at ordered qty × PO cost. All three breakdowns
+    are built from the same cent-rounded line values, so their totals always match."""
+    po_re = re.compile(EXCLUDE_PO_PATTERN, re.I) if EXCLUDE_PO_PATTERN else None
+    cls = {}
+    for p in products:
+        cls.setdefault(str(p["sku"] or "").strip().upper(), str(p["classification"] or "").strip())
+    pos, sup, typ, skipped = {}, {}, {}, {}
+    for li in lines:
+        day = _parse_local_day(li["created"]) if li["created"] else None
+        if not day or not (start <= day <= end):
+            continue
+        reason = None
+        if li["status"] in FINANCE_EXCLUDE_STATUSES:
+            reason = "Cancelled"
+        elif po_re and po_re.search(str(li["po"] or "")):
+            reason = "PREBOOK2 placeholder"
+        elif li["status"] == "NoneReceived" and str(li["sent"]).lower() == "notsent":
+            reason = "Not sent"
+        qty, q3 = to_num(li["qty"]) or 0, to_num(li["qty3pl"]) or 0
+        cost = to_num(li["cost"]) or 0
+        tpl_c = round(q3 * cost * 100)
+        inv_c = round(qty * cost * 100) - tpl_c
+        if reason:
+            x = skipped.setdefault(reason, {"reason": reason, "pos": set(), "total": 0})
+            x["pos"].add(li["po"]); x["total"] += inv_c + tpl_c
+            continue
+        sku = str(li["sku"] or "").strip()
+        t = (li.get("class") or cls.get(sku.upper()) or "Unclassified").strip().upper() or "UNCLASSIFIED"
+        s_name = str(li["supplier"] or "").strip() or "(no supplier)"
+        for bucket, k in ((sup, s_name), (typ, t)):
+            b = bucket.setdefault(k, {"name": k, "inventory": 0, "tpl": 0, "lines": 0})
+            b["inventory"] += inv_c; b["tpl"] += tpl_c; b["lines"] += 1
+        p = pos.setdefault(li["po"], {"po": li["po"], "supplier": s_name, "created": day.isoformat(),
+                                      "status": li["status"], "sent": li["sent"], "inventory": 0, "tpl": 0, "lines": 0})
+        p["inventory"] += inv_c; p["tpl"] += tpl_c; p["lines"] += 1
+
+    def fin(rows):
+        out = []
+        for r in rows.values():
+            r = dict(r)
+            r["total"] = (r["inventory"] + r["tpl"]) / 100
+            r["inventory"] /= 100; r["tpl"] /= 100
+            out.append(r)
+        return sorted(out, key=lambda r: (-r["total"], r["name"] if "name" in r else r["po"]))
+    inv = sum(r["inventory"] for r in pos.values()) / 100
+    tpl = sum(r["tpl"] for r in pos.values()) / 100
+    return {"weekStart": start.isoformat(), "weekEnd": end.isoformat(),
+            "inventory": inv, "tpl": tpl, "total": round(inv + tpl, 2), "poCount": len(pos),
+            "suppliers": fin(sup), "types": fin(typ), "pos": fin(pos),
+            "excluded": [{"reason": x["reason"], "pos": len(x["pos"]), "total": x["total"] / 100}
+                         for x in sorted(skipped.values(), key=lambda x: -x["total"])]}
 
 
 def _parse_local_day(s):
@@ -372,7 +536,7 @@ def goal_value_from_warehouse(products, onhand):
     return total
 
 
-def write_outputs(rows, stats, as_of, source, goal_value=None):
+def write_outputs(rows, stats, as_of, source, goal_value=None, open_po_value=0.0, po_rows=(), finance=None):
     os.makedirs(os.path.join(ROOT, "data"), exist_ok=True)
     buf = io.StringIO()
     w = csv.writer(buf, lineterminator="\n")
@@ -388,11 +552,27 @@ def write_outputs(rows, stats, as_of, source, goal_value=None):
     excl = {s.upper() for s in GOAL_EXCLUDE_SUPPLIERS}
     if goal_value is None:
         goal_value = sum(r["total_value"] for r in rows if r["supplier"].upper() not in excl)
+    available_value = goal_value
+    goal_value = available_value + open_po_value          # cash tied up
+    with open(os.path.join(ROOT, "data", "open-pos.csv"), "w", newline="") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(PO_COLS)
+        for r in po_rows:
+            w.writerow([fmt(r[c]) for c in PO_COLS])
     meta = {"asOf": as_of.isoformat(), "updatedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "source": source, "qtyField": QTY_FIELD, "goalWarehouse": GOAL_WAREHOUSE, "excludedSkuPattern": EXCLUDE_SKU_PATTERN, "goalExcludedSuppliers": sorted(excl),
-            "totalValue": round(total, 2), "goalValue": round(goal_value, 2), **stats}
+            "totalValue": round(total, 2), "availableValue": round(available_value, 2),
+            "openPoValue": round(open_po_value, 2), "openPoCount": len(po_rows),
+            "openPoStatuses": sorted(OPEN_PO_STATUSES), "includeUnsentPos": INCLUDE_UNSENT_POS, "excludedPoPattern": EXCLUDE_PO_PATTERN,
+            "goalValue": round(goal_value, 2), **stats}
     with open(os.path.join(ROOT, "data", "aging-meta.json"), "w") as f:
         json.dump(meta, f, indent=1)
+    if finance is not None:
+        finance = {"asOf": as_of.isoformat(), "updatedAt": meta["updatedAt"], "source": source, **finance}
+        with open(os.path.join(ROOT, "data", "finance-week.json"), "w") as f:
+            json.dump(finance, f, indent=1)
+        log(f"Finance week {finance['weekStart']}..{finance['weekEnd']}: {finance['poCount']} POs "
+            f"${finance['total']:,.2f} (inventory ${finance['inventory']:,.2f} + 3PL ${finance['tpl']:,.2f})")
 
     path = os.path.join(ROOT, "inventory-values.csv")
     existing = {}
@@ -404,6 +584,8 @@ def write_outputs(rows, stats, as_of, source, goal_value=None):
                 if r and re.match(r"^\d{4}-\d{2}-\d{2}$", r[0].strip()):
                     existing[r[0].strip()] = dict(zip(hdr, r))
     existing[as_of.isoformat()] = {"date": as_of.isoformat(), "inventory_value": f"{goal_value:.2f}",
+                                   "available_value": f"{available_value:.2f}", "open_po_value": f"{open_po_value:.2f}",
+                                   "open_pos": str(len(po_rows)),
                                    "total_value": f"{total:.2f}", "healthy_value": f"{healthy:.2f}",
                                    "unhealthy_value": f"{total - healthy:.2f}", "value_366_plus": f"{v366:.2f}",
                                    "skus_in_stock": str(len(rows))}
@@ -413,7 +595,7 @@ def write_outputs(rows, stats, as_of, source, goal_value=None):
         for d in sorted(existing):
             w.writerow([existing[d].get(c, "") for c in VALUE_COLS])
     log(f"As of {as_of}: {len(rows):,} SKUs in stock · total ${total:,.0f} · healthy {healthy/total:.1%} · "
-        f"goal-tracking value ${goal_value:,.0f} ({GOAL_WAREHOUSE or QTY_FIELD}; excludes {', '.join(sorted(excl)) or 'nothing'})")
+        f"cash tied up ${goal_value:,.0f} = available ${available_value:,.0f} + {len(po_rows)} open POs ${open_po_value:,.0f} ({GOAL_WAREHOUSE or QTY_FIELD}; excludes {', '.join(sorted(excl)) or 'nothing'})")
 
 
 def main():
@@ -421,6 +603,7 @@ def main():
     ap.add_argument("--product-csv", help="use an exported product file instead of the API")
     ap.add_argument("--receiving-csv", help="use an exported Receiving History file instead of the API")
     ap.add_argument("--warehouse-csv", help="InventoryQuantitiesByWarehouse export, for the goal-tracking value")
+    ap.add_argument("--po-csv", help="PO Details export, for open purchase orders (file mode)")
     ap.add_argument("--as-of", help="YYYY-MM-DD (default: today in warehouse time)")
     a = ap.parse_args()
     as_of = datetime.strptime(a.as_of, "%Y-%m-%d").date() if a.as_of else datetime.now(LOCAL_TZ).date()
@@ -431,6 +614,10 @@ def main():
         products, receives = file_products(a.product_csv), file_receives(a.receiving_csv)
         corrections = 0
         onhand = file_warehouse_onhand(a.warehouse_csv, GOAL_WAREHOUSE) if (GOAL_WAREHOUSE and a.warehouse_csv) else None
+        po_lines = file_open_po_lines(a.po_csv) if a.po_csv else []
+        fin_lines = po_lines
+        if not a.po_csv:
+            log("No --po-csv given: open purchase orders count as $0.")
         source = f"files: {os.path.basename(a.product_csv)} + {os.path.basename(a.receiving_csv)}"
     else:
         tok = get_tokens()
@@ -443,11 +630,20 @@ def main():
         if GOAL_WAREHOUSE:
             log(f"Pulling {GOAL_WAREHOUSE} on-hand quantities…")
             onhand = api_warehouse_onhand(tok, GOAL_WAREHOUSE)
+        log("Pulling open purchase orders…")
+        po_lines = api_open_po_lines(tok)
+        wk_start, _ = finance_week(as_of)
+        since = datetime(wk_start.year, wk_start.month, wk_start.day, tzinfo=LOCAL_TZ).astimezone(timezone.utc)
+        log("Pulling purchase orders completed since the start of last week…")
+        fin_lines = po_lines + api_open_po_lines(tok, "Completed", since.strftime("%Y-%m-%dT%H:%M:%S.0000000Z"))
         source = "SkuVault API"
     rows, stats = compute_aging(products, receives, as_of)
     stats["receivingCorrections"] = corrections
     goal_value = goal_value_from_warehouse(products, onhand) if onhand is not None else None
-    write_outputs(rows, stats, as_of, source, goal_value)
+    open_po_value, po_rows = summarize_open_pos(po_lines)
+    start, end = finance_week(as_of)
+    finance = summarize_finance_week(fin_lines, products, start, end) if (fin_lines or not a.product_csv) else None
+    write_outputs(rows, stats, as_of, source, goal_value, open_po_value, po_rows, finance)
 
 
 if __name__ == "__main__":
